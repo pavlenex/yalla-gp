@@ -1,6 +1,7 @@
 import { teams, $, ico } from './shared'
 import { standings } from './companies.js'
 import { reportLap, minimumRaceMs } from './timing.js'
+import { validPlayerName, xProfile } from './player.js'
 const publicBoard = STANDINGS_URL
 const endpoint = SCORES_URL || publicBoard
 const savedKey = 'DubaiRushGP.times.v2'
@@ -96,33 +97,44 @@ export function begin(team) {
         return
       }
       el.innerHTML =
-        '<label for="initials">Public leaderboard · Enter 3 initials</label><div class="entry"><input id="initials" aria-label="Three public initials" placeholder="DXB" autocomplete="off" maxlength="3" autocapitalize="characters" spellcheck="false"><button disabled id="publishScore">Post time</button></div><div class="scoreFeedback" role="status"></div>'
+        '<label for="playerName">Public leaderboard</label>' +
+        '<div class="entry"><input id="playerName" dir="auto" aria-label="Public nickname or X handle" placeholder="Nickname or @handle" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="send" aria-describedby="nameHint">' +
+        '<button disabled id="publishScore">Post time</button></div><div id="nameHint" class="scoreFeedback" role="status"></div>'
       const field = el.querySelector('input'),
         send = el.querySelector('button'),
         feedback = el.querySelector('.scoreFeedback')
+      const readName = () => field.value.trim().normalize('NFC')
       field.oninput = () => {
-        field.value = field.value
-          .toUpperCase()
-          .replace(/[^A-Z0-9]/g, '')
-          .slice(0, 3)
-        send.disabled = field.value.length !== 3
+        const name = readName()
+        send.disabled = !validPlayerName(name)
+        field.setAttribute('aria-invalid', String(!!name && send.disabled))
+        feedback.textContent = ''
+        el.querySelector('label').textContent = xProfile(name)
+          ? 'Public leaderboard · Links to X'
+          : 'Public leaderboard'
+        if (name && send.disabled)
+          feedback.textContent = name.startsWith('@')
+            ? 'Use @ followed by 1–15 letters, numbers or underscores.'
+            : 'Start with a letter or number. Use up to 20 letters, numbers, single spaces, _ or -.'
       }
       field.onkeydown = (e) => {
-        if (e.key === 'Enter') {
+        if (e.key === 'Enter' && !e.isComposing) {
           e.preventDefault()
           send.click()
         }
       }
       send.onclick = async () => {
-        if (!/^[A-Z0-9]{3}$/.test(field.value) || send.disabled) return
+        const name = readName()
+        if (!validPlayerName(name) || send.disabled) return
         field.disabled = send.disabled = true
         feedback.textContent = 'Posting…'
         try {
-          if (!(await request('post', { ticket, initials: field.value })).ok) throw Error()
-          el.textContent = 'Time posted. Players shows the ten fastest runs.'
+          if (!(await request('post', { ticket, initials: name })).ok) throw Error()
+          el.textContent = 'Time posted. The top 10 appear under Players.'
         } catch (error) {
           if (error.status === 409) {
-            el.textContent = 'This race expired or was already posted. Check Players or start another race.'
+            el.textContent =
+              'This race expired or was already posted. Check Players or start another race.'
             return
           }
           field.disabled = send.disabled = false
@@ -216,7 +228,7 @@ export function leaderboard(modal, title, selection) {
     world?.setAttribute('aria-pressed', String(global))
     personal.setAttribute('aria-pressed', String(!global))
     foot.textContent = global
-      ? 'Fastest three-lap times · Public initials'
+      ? 'Fastest three-lap times · X handles are unverified'
       : 'Fastest three-lap times on this device'
     div.textContent = 'Loading times…'
     let rows = local
@@ -224,13 +236,7 @@ export function leaderboard(modal, title, selection) {
       try {
         const response = await request('scores')
         rows = response.scores
-          .filter(
-            (o) =>
-              validRow(o) &&
-              o.elapsed >= minimumRaceMs &&
-              typeof o.initials === 'string' &&
-              /^[A-Z0-9]{3}$/.test(o.initials),
-          )
+          .filter((o) => validRow(o) && o.elapsed >= minimumRaceMs && validPlayerName(o.initials))
           .slice(0, 10)
       } catch {
         if (current === generation) {
@@ -253,7 +259,18 @@ export function leaderboard(modal, title, selection) {
       line.className = 'scoreRow'
       line.style.setProperty('--team', team.color)
       line.append(node('b', String(i + 1).padStart(2, '0')))
-      if (global) line.append(node('strong', row.initials))
+      if (global) {
+        const profile = xProfile(row.initials)
+        const name = node(profile ? 'a' : 'strong', row.initials)
+        name.dir = 'auto'
+        if (profile) {
+          name.href = profile
+          name.target = '_blank'
+          name.rel = 'noopener noreferrer nofollow'
+          name.setAttribute('aria-label', row.initials + ' on X (opens in a new tab)')
+        }
+        line.append(name)
+      }
       line.append(node('span', team.name), node('time', timeLabel(row.elapsed)))
       div.append(line)
     })

@@ -1,4 +1,5 @@
-import { renderBoard } from './board.js'
+import { renderBoard, topPlayers } from './board.js'
+import { validPlayerName } from '../src/player.js'
 import { allowVote, pruneVotes } from './votes.js'
 import { firstLapMs, flyingLapMs, minimumElapsed, minimumRaceMs } from '../src/timing.js'
 const lifetime = 30 * 60 * 1000
@@ -75,13 +76,7 @@ export async function handle(request, env, now = Date.now()) {
       return reply({ companies: results })
     }
     if (read) {
-      const { results } = await db
-        .prepare(
-          'SELECT initials, team, elapsed FROM scores WHERE elapsed >= ? ORDER BY elapsed, posted, entry LIMIT 10',
-        )
-        .bind(minimumRaceMs)
-        .all()
-      return reply({ scores: results }, 200, { 'Cache-Control': 'private, max-age=5' })
+      return reply({ scores: await topPlayers(db) }, 200, { 'Cache-Control': 'private, max-age=5' })
     }
     const input = await readSmallJson(request)
     if (!input) return fail(400, 'body')
@@ -157,12 +152,7 @@ export async function handle(request, env, now = Date.now()) {
       }
       return reply({ ok: true })
     }
-    if (
-      !exact(input, 'ticket', 'initials') ||
-      typeof initials !== 'string' ||
-      !/^[A-Z0-9]{3}$/.test(initials)
-    )
-      return fail(400, 'initials')
+    if (!exact(input, 'ticket', 'initials') || !validPlayerName(initials)) return fail(400, 'initials')
     const [inserted, consumed] = await db.batch([
       db
         .prepare(

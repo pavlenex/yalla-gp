@@ -9,6 +9,7 @@ function setup() {
   sqlite.exec(readFileSync('api/migrations/0001_races.sql', 'utf8'))
   sqlite.exec(readFileSync('api/migrations/0002_companies.sql', 'utf8'))
   sqlite.exec(readFileSync('api/migrations/0003_vote_limits.sql', 'utf8'))
+  sqlite.exec(readFileSync('api/migrations/0004_player_names.sql', 'utf8'))
   const changes = () => sqlite.prepare('SELECT total_changes() AS n').get().n
   const DB = {
     prepare(sql) {
@@ -66,6 +67,73 @@ function setup() {
     )
   return { call, env, sqlite }
 }
+test('upgrading a board keeps existing scores, ordering and the retention limit', () => {
+  const db = new DatabaseSync(':memory:')
+  db.exec(readFileSync('api/migrations/0001_races.sql', 'utf8'))
+  const insert = db.prepare('INSERT INTO scores(initials,team,elapsed,posted) VALUES(?,?,?,?)')
+  for (let i = 0; i < 100; i++) insert.run(i ? 'DXB' : 'ABC', i % 5, 105000, 10)
+  const rows = () => db.prepare('SELECT * FROM scores ORDER BY elapsed, posted, entry').all()
+  const before = rows()
+  db.exec(readFileSync('api/migrations/0004_player_names.sql', 'utf8'))
+  assert.deepEqual(rows(), before)
+  db.exec("INSERT INTO scores(initials,team,elapsed,posted) VALUES('@Rider_1',2,95000,20)")
+  assert.equal(rows().length, 100)
+  assert.equal(rows()[0].initials, '@Rider_1')
+  assert.deepEqual(rows().slice(1), before.slice(0, -1))
+  db.close()
+})
+
+test('players may post a nickname or a safe X handle and only handles become links', async () => {
+  const { call, env, sqlite } = setup()
+  const names = ['@Rider_123', 'DXB Ace', 'فارس دبي', 'Zoë-7', 'W'.repeat(20)]
+  for (const name of names) {
+    const { ticket } = await (await call('start', { team: 3 })).json()
+    for (let lap = 1; lap <= 3; lap++) {
+      const ms = lap * 37000
+      assert.equal((await call('lap', { ticket, lap, ms }, ms)).status, 200)
+    }
+    const post = (initials) => call('post', { ticket, initials }, 112000)
+    if (name === names[0]) {
+      for (const value of [
+        null,
+        123,
+        ['ABC'],
+        '',
+        ' ',
+        '@',
+        '@@abc',
+        'a@b',
+        '@name/path',
+        '@user?ref',
+        '@a.b',
+        '@é',
+        '@' + 'x'.repeat(16),
+        'x'.repeat(21),
+        'Name\n',
+        'a\u202eb',
+        '<b>rider</b>',
+        'https://x.com/me',
+      ])
+        assert.equal((await post(value)).status, 400)
+    }
+    assert.equal((await post(name)).status, 201)
+    assert.equal((await post(name)).status, 409)
+  }
+  sqlite.exec("INSERT INTO scores(initials,team,elapsed,posted) VALUES('<b>bad row</b>',2,110000,20)")
+  const { scores } = await (await call('scores')).json()
+  assert.deepEqual(
+    scores.map((r) => r.initials),
+    names,
+  )
+  const html = await (await handle(new Request('https://worker.example/?tab=players'), env)).text()
+  assert(
+    html.includes('href="https://x.com/Rider_123" target="_blank" rel="noopener noreferrer nofollow"'),
+  )
+  assert.equal((html.match(/href="https:\/\/x.com\//g) || []).length, 1)
+  assert(!html.includes('bad row'))
+  for (const name of names.slice(1)) assert(html.includes('>' + name + '</strong>'))
+})
+
 test('checks origin, methods, schema, body limit, rate budget and CORS', async () => {
   const { call, env } = setup()
   for (const from of ['null', 'https://game.example.org', 'http://game.example'])

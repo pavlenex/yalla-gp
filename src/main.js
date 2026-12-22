@@ -322,7 +322,7 @@ function how() {
       '<span><strong>Ride over blue arrows</strong> for a speed boost. Tuck in behind another bike to slipstream.</span></div>' +
       '<div class="rule">' +
       ico('parcel') +
-      '<span><strong>Collect a gold box</strong> for one item. Launch homing hot sauce, throw three falafels or drop oil. Espresso boosts speed and foil shields you.</span></div>' +
+      '<span><strong>First rider to a gold box gets the item.</strong> Boxes return next lap. Throw hot sauce or falafel, drop oil, boost with espresso or shield with foil.</span></div>' +
       '<div class="rule">' +
       ico('target') +
       '<span><strong>Throws aim automatically.</strong> If there’s no target in front, you fire backward.</span></div>' +
@@ -340,7 +340,7 @@ $('privacy').onclick = () => {
       '<p class="footnote">This browser saves your settings and best times. Opening the leaderboard requests public standings from Cloudflare.</p>' +
       (online
         ? '<p class="footnote">Online races send your team, a random voting ID and lap times. Clearing browser data leaves your previous vote in place. To limit new votes, we count them by network using a temporary code that changes hourly. The game database stores no IP addresses.</p>' +
-          '<p class="footnote">Race tickets expire after 30 minutes. Posting a time is optional. The fastest 100 results are kept and the top 10 show your initials, team and time publicly.</p>' +
+          '<p class="footnote">Race tickets expire after 30 minutes. Posting is optional. We keep the fastest 100 results and publicly show the top 10 names, teams and times. Names starting with @ link to X.</p>' +
           '<label class="localChoice"><input type="checkbox" id="localOnly">Race locally without voting or sending times</label>'
         : '<p class="footnote">This version races locally. It sends no votes or lap times.</p>') +
       '<p class="footnote">Yalla GP is an independent game. The featured brands do not sponsor or endorse it.</p>' +
@@ -524,7 +524,7 @@ $('overlay').onclick = (e) => {
     closePrivacy: closeGuide,
     donePrivacy: closeGuide,
     showBoard: () => {
-      // Keep the live nodes so an unposted time and typed initials survive.
+      // Keep the live nodes so an unposted time and typed name survive.
       resultNodes = [...$('dialog').childNodes]
       leaderboard(modal, title, team)
     },
@@ -613,7 +613,7 @@ addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.altKey || e.metaKey) return
   let code = e.code
   if (code === 'Tab' && screen) {
-    let a = Array.from($('dialog').querySelectorAll('button:not(:disabled),input:not(:disabled)')),
+    let a = Array.from($('dialog').querySelectorAll('button:not(:disabled),input:not(:disabled),a[href]')),
       i = a.indexOf(document.activeElement)
     e.preventDefault()
     a[i < 0 && e.shiftKey ? a.length - 1 : mod(i + (e.shiftKey ? -1 : 1), a.length)]?.focus()

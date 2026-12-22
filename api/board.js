@@ -1,5 +1,26 @@
 import { minimumRaceMs } from '../src/timing.js'
 import { teams, standings } from '../src/companies.js'
+import { validPlayerName, xProfile } from '../src/player.js'
+
+export async function topPlayers(db) {
+  const { results } = await db
+    .prepare(
+      'SELECT initials, team, elapsed FROM scores WHERE elapsed >= ? ORDER BY elapsed, posted, entry LIMIT 10',
+    )
+    .bind(minimumRaceMs)
+    .all()
+  return results.filter(
+    (row) => validPlayerName(row.initials) && teams[row.team] && Number.isSafeInteger(row.elapsed),
+  )
+}
+
+function playerLabel(name) {
+  const profile = xProfile(name)
+  const label = name.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+  if (!profile) return label
+  return '<a href="' + profile + '" target="_blank" rel="noopener noreferrer nofollow">' + label + '</a>'
+}
+
 export async function renderBoard(url, db) {
   const nonce = crypto.randomUUID().replaceAll('-', '')
   const players = url.searchParams.get('tab') === 'players'
@@ -12,21 +33,14 @@ export async function renderBoard(url, db) {
   let rows = '',
     info = ''
   if (players) {
-    const { results } = await db
-      .prepare(
-        'SELECT initials, team, elapsed FROM scores WHERE elapsed >= ? ORDER BY elapsed, posted, entry LIMIT 10',
-      )
-      .bind(minimumRaceMs)
-      .all()
+    const results = await topPlayers(db)
     for (const [i, entry] of results.entries()) {
-      if (!/^[A-Z0-9]{3}$/.test(entry.initials) || !teams[entry.team] || !Number.isSafeInteger(entry.elapsed))
-        continue
       const time = new Date(entry.elapsed).toISOString().slice(14, 23)
       rows +=
-        '<li><b>' +
+        '<li class="player"><b>' +
         (i + 1) +
-        '</b><strong>' +
-        entry.initials +
+        '</b><strong dir="auto">' +
+        playerLabel(entry.initials) +
         '</strong><span>' +
         teams[entry.team].name +
         '</span><em>' +
@@ -71,7 +85,9 @@ export async function renderBoard(url, db) {
  h1,h2{font:italic 1000 clamp(36px,8vw,60px)/.95 'Arial Black',Arial,sans-serif;letter-spacing:-.05em;margin:0;text-transform:uppercase}h1 i{color:#ff8316}
  small{display:block;color:#ffad43;text-transform:uppercase;letter-spacing:.14em;font-size:12px;font-weight:900;margin:12px 0 32px}
  h2{font-size:clamp(25px,6vw,36px);margin-bottom:20px;letter-spacing:-.03em}nav{display:flex;gap:8px}
- a,button{padding:14px 12px;color:white;font:700 15px Arial;border:0;border-radius:10px;text-decoration:none;background:#ffffff10;text-align:center;flex:1;cursor:pointer}
+ nav a,button{padding:14px 12px;color:white;font:700 15px Arial;border:0;border-radius:10px;text-decoration:none;background:#ffffff10;text-align:center;flex:1;cursor:pointer}
+ .player strong{overflow-wrap:anywhere;min-width:0;text-align:left}.player span,.player em{white-space:nowrap}
+ .player a{color:#ffd184;text-decoration:underline;text-underline-offset:3px}
  :focus-visible{outline:3px solid #ffbd55;outline-offset:3px}button{width:100%;margin-top:12px;border:1px solid #ffffff36}
  a[aria-current="page"]{background:#ff9324;color:#080f1c}
  ol{padding:0;margin:16px 0}li{display:flex;align-items:center;padding:17px 12px;gap:14px;border-bottom:1px solid #ffffff26}
@@ -82,13 +98,15 @@ export async function renderBoard(url, db) {
  em{font-weight:850;font-style:normal;text-align:right;font-variant-numeric:tabular-nums;min-width:51px}
  b{width:21px;color:#ffb254;font:italic 900 20px Arial}span{font-size:14px;color:#b9c9de;margin-left:auto}
  p{color:#c3d0e3;font-size:14px;line-height:1.55}.chosen{border-radius:9px;outline:1px solid var(--color);background:#ffffff09}
- @media(max-width:425px){li{gap:9px;padding:13px 6px;font-size:14px}span{font-size:12px}}
+ @media(max-width:480px){li{gap:9px;padding:13px 6px;font-size:14px}span{font-size:12px}
+ .player{display:grid;grid-template-columns:21px minmax(0,1fr) auto;row-gap:4px}
+ .player b,.player em{grid-row:1/3}.player em{grid-column:3}.player span{grid-column:2;margin:0}}
  ${css}</style></head>
  <body><main><h1>Yalla <i>GP</i></h1><small>Race your favorite delivery</small>
  <h2>${selected ? 'I ride for ' + selected.name : 'Leaderboard'}</h2>
  <nav><a href="/?${teamQuery}" aria-current="${players ? 'false' : 'page'}">Companies</a><a href="/?tab=players&amp;${teamQuery}" aria-current="${players ? 'page' : 'false'}">Players</a></nav>
  <ol>${rows}</ol><p>${info}</p>
- <p>${players ? 'Players can publish their initials after a race.' : 'Starting an online race casts one vote per browser. Racing for a different service moves your vote.'}</p>
+ <p>${players ? 'Players enter their own names. X handles are unverified.' : 'Starting an online race casts one vote per browser. Racing for a different service moves your vote.'}</p>
  <button id="share">Share standings</button><p>Independent game. No sponsorship or endorsement by the featured brands.</p></main>
  <script nonce="${nonce}">const link=new URL('${canonical}',location.origin).href,b=document.getElementById('share');b.onclick=async()=>{try{if(navigator.share){await navigator.share({title:document.title,url:link});return}await navigator.clipboard.writeText(link);b.textContent='Link copied'}catch(e){if(e.name!=='AbortError')window.prompt('Copy this link',link)}};</script></body></html>`
   return new Response(body, {
