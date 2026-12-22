@@ -4,6 +4,15 @@ import { reportLap, minimumElapsed, minimumRaceMs } from '../src/timing.js'
 import { nextQuality } from '../src/quality.js'
 import { initialTeam, teams } from '../src/companies.js'
 import { resultPost } from '../src/result.js'
+import { circuit } from '../src/shared.js'
+
+test('only riders appear as dots on the minimap', () => {
+  const map = circuit(true)
+  assert.match(map, /aria-label="Start and finish"/)
+  assert.equal((map.match(/<circle /g) || []).length, 8)
+  for (let i = 0; i < 8; i++) assert(map.includes('id="dot' + i + '"'))
+  assert(!circuit().includes('<circle '))
+})
 
 test('every result opens an X draft with the exact time, position and a public team link', () => {
   for (const team of teams) {

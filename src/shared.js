@@ -84,9 +84,12 @@ export function circuit(hud = false) {
     pts +
     '" fill="none" stroke="#ffffffed" stroke-linejoin="round" stroke-width="' +
     (hud ? 13 : 24) +
-    '"/><circle cx="0" cy="0" r="' +
-    (hud ? 17 : 33) +
-    '" fill="#ff730c" stroke="#fff" stroke-width="8"/>' +
+    '"/>' +
+    '<g aria-label="Start and finish" role="img">' +
+    '<path d="M0 10V-80" stroke="#031225" stroke-width="15"/>' +
+    '<path d="M0 10V-80" stroke="white" stroke-width="7"/>' +
+    '<rect x="0" y="-80" width="64" height="48" stroke="#031225" stroke-width="6" fill="white"/>' +
+    '<path fill="#031225" d="M0-80h16v16H0zM32-80h16v16H32zM16-64h16v16H16zM48-64h16v16H48zM0-48h16v16H0zM32-48h16v16H32z"/></g>' +
     (hud
       ? Array.from(
           { length: 8 },
