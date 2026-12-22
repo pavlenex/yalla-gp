@@ -1,0 +1,35 @@
+{
+  "name": "yalla-gp",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.16"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "build": "node scripts/build.mjs",
+    "dev": "node scripts/build.mjs --local && node scripts/serve.mjs",
+    "offline": "node scripts/build.mjs --offline",
+    "db:local": "wrangler d1 migrations apply dubai-rush-scores --local",
+    "api:local": "wrangler dev --local --ip 127.0.0.1 --port 8787 --var ALLOWED_ORIGINS:http://127.0.0.1:4173",
+    "deploy:api": "wrangler d1 migrations apply dubai-rush-scores --remote && wrangler deploy",
+    "check:site": "node tests/check-site.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "5.3.2",
+    "@fontsource-variable/nunito": "5.3.1",
+    "@fontsource/archivo-black": "5.3.1",
+    "@fontsource/barlow-condensed": "5.3.1",
+    "@fontsource/russo-one": "5.3.1",
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "prettier": "3.10.3",
+    "wrangler": "4.177.0"
+  },
+  "license": "MIT",
+  "description": "Race your favorite delivery through Dubai in Yalla GP.",
+  "homepage": "https://yallagp.com/",
+  "author": "Pavlenex (https://x.com/pavlenex)"
+}

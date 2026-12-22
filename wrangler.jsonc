@@ -1,0 +1,23 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "dubai-rush-scores",
+  "main": "api/worker.js",
+  "compatibility_date": "2026-03-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": { "ALLOWED_ORIGINS": "https://yallagp.com" },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "dubai-rush-scores",
+      "migrations_dir": "api/migrations"
+    }
+  ],
+  "ratelimits": [
+    { "name": "STARTS", "namespace_id": "71921", "simple": { "limit": 12, "period": 60 } },
+    { "name": "WRITES", "namespace_id": "71922", "simple": { "limit": 36, "period": 60 } },
+    { "name": "READS", "namespace_id": "71923", "simple": { "limit": 60, "period": 60 } }
+  ],
+  "triggers": { "crons": ["17 * * * *"] },
+  "observability": { "enabled": false }
+}
