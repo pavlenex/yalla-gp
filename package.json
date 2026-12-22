@@ -21,7 +21,7 @@
     "@fontsource/archivo-black": "5.3.1",
     "@fontsource/barlow-condensed": "5.3.1",
     "@fontsource/russo-one": "5.3.1",
-    "three": "0.180.0"
+    "three": "0.187.0"
   },
   "devDependencies": {
     "esbuild": "0.25.12",
