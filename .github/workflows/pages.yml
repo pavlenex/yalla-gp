@@ -24,9 +24,15 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24'
+          node-version-file: package.json
+          check-latest: true
           package-manager-cache: false
       - run: node --test tests/public.test.mjs
+      - name: Use the project's npm version
+        run: |
+          npm install --global --ignore-scripts --no-audit --no-fund "$(node -p "require('./package.json').packageManager")"
+          node --version
+          npm --version
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm audit --omit=dev --audit-level=high
       - run: npm test

@@ -351,7 +351,7 @@ export async function city(scene) {
     lastFrame = performance.now()
   }
   scene.background = new T.Color(0x184d93)
-  scene.fog = new T.FogExp2(0xffc7a6, 0.0048)
+  scene.fog = new T.FogExp2(0xeda683, 0.0043)
   let sky = skybox()
   scene.add(sky)
   let world = group(scene)
@@ -413,8 +413,9 @@ export async function city(scene) {
   gantry(world, 1120, 'Dubai Canal', 'قناة دبي المائية', 'D69')
   gantry(world, 1580, 'Jumeirah', 'جميرا', 'D94')
   gantry(world, 1897, 'Burj Khalifa', 'برج خليفة', 'D71')
+  scene.userData.ripples = ripples
   await giveTimeToPaint()
-  let facades = makeFacades(),
+  let facades = (scene.userData.glass = makeFacades()),
     tree = palmTree()
   let adverts = Array.from({ length: 6 }, (_, i) =>
     flat(

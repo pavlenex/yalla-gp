@@ -22,6 +22,11 @@ let team = 0,
   mapAge = 0,
   boot = 0,
   resultNodes = [],
+  intro = false,
+  outro = 0,
+  shownRank = 8,
+  rankAge = 0,
+  padButtons = [],
   auto = matchMedia('(pointer:coarse)').matches
 // Keep the original on-device keys so existing players retain settings and records.
 const keys = new Set(),
@@ -176,6 +181,7 @@ function event(k, r, d) {
       )
       break
     case 'boost':
+      buzz(18)
       notice('Speed boost', '#4dfaff', 1)
       break
     case 'lap':
@@ -191,9 +197,18 @@ function event(k, r, d) {
       break
     case 'hit':
       red = 0.88
+      buzz(70)
       notice(d.reason + '!', '#ff9274', 1)
       break
   }
+}
+const calm = matchMedia('(prefers-reduced-motion: reduce)')
+const ease = (t) => t * t * (3 - 2 * t)
+const ordinal = (n) => n + (['', 'st', 'nd', 'rd'][n] || 'th')
+// The opening shot circles from the headlight to the riding position before GO.
+const sweep = (left) => 2.75 * ease(clamp((left - 0.7) / 2.3, 0, 1))
+function buzz(ms) {
+  if (auto && !calm.matches) navigator.vibrate?.(ms)
 }
 async function start() {
   if (mode === 'boot') return
@@ -215,7 +230,12 @@ async function start() {
   $('actions').hidden = true
   await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)))
   try {
-    await Promise.all([document.fonts.ready, $('sky').decode()])
+    // Fonts drawn into textures are not on the page yet, so request them by name.
+    await Promise.all([
+      document.fonts.ready,
+      ...['900 134px Wide', '900 101px Body', '1000 135px Brand'].map((f) => document.fonts.load(f)),
+      $('sky').decode(),
+    ])
     const firstRace = !view
     if (firstRace) {
       view = new View()
@@ -233,16 +253,7 @@ async function start() {
     if (firstRace) {
       // Give the loading screen a frame between scene setup and shader work.
       await new Promise(requestAnimationFrame)
-      const { renderer, scene, camera } = view
-      if (renderer.extensions?.has('KHR_parallel_shader_compile')) {
-        await Promise.race([
-          renderer.compileAsync(scene, camera),
-          new Promise((resolve) => setTimeout(resolve, 2500)),
-        ])
-      } else {
-        renderer.compile(scene, camera)
-        await new Promise(requestAnimationFrame)
-      }
+      await view.compile()
     } else view.resize()
     race.riders.forEach((r) => $('dot' + r.id).setAttribute('fill', teams[r.team].color))
     count = 3
@@ -253,6 +264,10 @@ async function start() {
     red = 0
     $('notice').textContent = ''
     $('big').textContent = ''
+    intro = !calm.matches
+    shownRank = 8
+    rankAge = 0
+    if (intro) view.orbit = sweep(count)
     view.render(0)
     hud(0)
     if (boot !== token) return
@@ -396,6 +411,12 @@ function pause() {
 function resume() {
   if (mode !== 'pause') return
   clear()
+  // Count the rider back in. The race clock stays stopped until GO.
+  if (back === 'race') {
+    back = 'count'
+    count = 3
+    lastCount = 0
+  }
   stamp = performance.now()
   screens(back)
   animate()
@@ -410,30 +431,67 @@ function home() {
   audio.silence()
   screens('menu')
 }
+function cross() {
+  const elapsed = Math.round(race.p.done * 1000)
+  run?.checkpoint(elapsed)
+  clear()
+  $('hitfx').style.opacity = 0
+  $('freeze').hidden = true
+  audio.fx('end')
+  if (calm.matches) return end()
+  mode = 'finish'
+  outro = 0
+  tNotice = 0
+  $('notice').textContent = ''
+  $('hud').classList.add('over')
+  big(ordinal(race.rank) + ' place', 9, race.rank === 1 ? '#ffb52e' : '#fff')
+}
 function end() {
+  $('hud').classList.remove('over')
+  $('big').textContent = ''
+  view.orbit = 0
   let total = race.p.done,
     old = Number(read(bestKey, 0)),
     pb = !Number.isFinite(old) || old < 75 || total < old
   const elapsed = Math.round(total * 1000)
-  run?.checkpoint(elapsed)
   const saved = saveLocal(team, elapsed)
   if (pb) write(bestKey, total)
-  $('hitfx').style.opacity = 0
   mode = 'results'
   audio.silence()
-  audio.fx('end')
   clear()
   let pos = race.rank,
     suffix = ['', 'ST', 'ND', 'RD'][pos] || 'TH'
   let splits = race.splits.map((s, i) => '<div>LAP ' + (i + 1) + '<br><b>' + fmt(s) + '</b></div>').join('')
+  const lead = race.results[0]
+  const order = race.results
+    .map((r) => {
+      const mark = r.time
+        ? r.place === 1
+          ? fmt(r.time)
+          : '+' + (r.time - lead.time).toFixed(2) + ' s'
+        : Math.ceil(r.left) + ' m left'
+      return (
+        '<li' +
+        (r.player ? ' class="you"' : '') +
+        '><b>' +
+        r.place +
+        '</b><span>' +
+        (r.player ? 'You' : teams[r.team].name) +
+        '</span><em>' +
+        mark +
+        '</em></li>'
+      )
+    })
+    .join('')
   modal(
     'results',
-    title('YALLA GP  /  ' + teams[team].name.toUpperCase(), '<em>' + pos + suffix + '</em> PLACE') +
+    '<div class="half">' +
+      title('YALLA GP  /  ' + teams[team].name.toUpperCase(), '<em>' + pos + suffix + '</em> PLACE') +
       '<div class="summary"><span><small>TOTAL TIME</small>' +
       fmt(total) +
       '</span><span><small>BOXES</small>' +
       race.boxes +
-      '</span><span><small>HITS</small>' +
+      '</span><span><small>HITS LANDED</small>' +
       race.hits +
       '</span><span><small>BOOST PADS</small>' +
       race.boosts +
@@ -445,13 +503,21 @@ function end() {
       '</p>' +
       (saved ? '' : '<p class="footnote">Storage is unavailable. Times last for this session.</p>') +
       (run ? '<div id="submitRun" class="submitRun" aria-live="polite"></div>' : '') +
+      '</div><div class="half"><ol class="order" aria-label="Finishing order">' +
+      order +
+      '</ol>' +
       primary('again', 'RACE AGAIN') +
       '<div class="actions">' +
       btn('home', 'Change team') +
       btn('showBoard', 'Leaderboard') +
       btn('shareResult', 'Share') +
-      '</div>',
+      '</div></div>',
   )
+  // The content security policy blocks style attributes, so set team colors here.
+  const riders = race.results
+  document
+    .querySelectorAll('.order li')
+    .forEach((el, i) => el.style.setProperty('--team', teams[riders[i].team].color))
   run?.attach($('submitRun'))
 }
 $('freeze').onclick = pause
@@ -486,11 +552,29 @@ $('overlay').onclick = (e) => {
 function pressed(...codes) {
   return codes.some((code) => keys.has(code) || [...pad.values()].includes(code))
 }
-function control() {
+// Standard gamepad layout: stick or d-pad steers, A or RT throttle, B or LT brake, X item, Start pause.
+function gamepad() {
+  const g = [...(navigator.getGamepads?.() ?? [])].find((c) => c?.connected && c.mapping === 'standard')
+  if (!g) return null
+  const down = g.buttons.map((b) => b.pressed || b.value > 0.3),
+    hit = (i) => down[i] && !padButtons[i]
+  const tapped = { item: hit(2) || hit(5), pause: hit(9) }
+  padButtons = down
+  const x = g.axes[0] ?? 0
+  const stick = Math.abs(x) < 0.12 ? 0 : x
   return {
-    gas: auto || pressed('KeyW', 'ArrowUp'),
-    brake: pressed('KeyS', 'ArrowDown'),
-    steer: Number(pressed('KeyD', 'ArrowRight')) - Number(pressed('KeyA', 'ArrowLeft')),
+    ...tapped,
+    gas: down[0] || down[7],
+    brake: down[1] || down[6],
+    steer: clamp(stick + Number(!!down[15]) - Number(!!down[14]), -1, 1),
+  }
+}
+function control(g = null) {
+  const steer = Number(pressed('KeyD', 'ArrowRight')) - Number(pressed('KeyA', 'ArrowLeft'))
+  return {
+    gas: auto || pressed('KeyW', 'ArrowUp') || !!g?.gas,
+    brake: pressed('KeyS', 'ArrowDown') || !!g?.brake,
+    steer: steer || g?.steer || 0,
   }
 }
 function use() {
@@ -505,12 +589,25 @@ for (const el of document.querySelectorAll('#mobile button')) {
     el.classList.add('down')
     if (el.dataset.key === 'Space') use()
   }
+  // A thumb can slide between the two arrows without lifting.
+  if (el.dataset.key.startsWith('Arrow') && el.dataset.key !== 'ArrowDown')
+    el.onpointermove = (e) => {
+      if (!pad.has(e.pointerId)) return
+      const [l, r] = document.querySelectorAll('#mobile button')
+      const middle = (l.getBoundingClientRect().right + r.getBoundingClientRect().left) / 2
+      const key = e.clientX < middle ? 'ArrowLeft' : 'ArrowRight'
+      pad.set(e.pointerId, key)
+      l.classList.toggle('down', key === 'ArrowLeft')
+      r.classList.toggle('down', key === 'ArrowRight')
+    }
   el.onpointerup =
     el.onlostpointercapture =
     el.onpointercancel =
       (e) => {
-        el.classList.remove('down')
+        const held = pad.get(e.pointerId)
         pad.delete(e.pointerId)
+        for (const b of document.querySelectorAll('#mobile button'))
+          if (b === el || b.dataset.key === held) b.classList.remove('down')
       }
 }
 $('hud').addEventListener('contextmenu', (e) => e.preventDefault())
@@ -532,6 +629,10 @@ addEventListener('keydown', (e) => {
     return
   }
   if (e.target instanceof HTMLInputElement && code !== 'Escape') return
+  if (mode === 'finish' && ['Enter', 'Escape'].includes(code) && !e.repeat) {
+    end()
+    return
+  }
   if (['Escape', 'KeyP'].includes(code) && !e.repeat) {
     if (['how', 'scores', 'privacy'].includes(screen)) closeGuide()
     else if (screen === 'pause') resume()
@@ -584,8 +685,22 @@ function showValue(id, value) {
 }
 function hud(dt) {
   const p = race.p,
-    t = race.time
+    t = p.done || race.time
   showValue('pos', race.rank)
+  // Call a new position once it has held for a moment, so close duels do not chatter.
+  rankAge = race.rank === shownRank ? 0 : rankAge + dt
+  if (mode === 'race' && rankAge > 0.45) {
+    const gained = race.rank < shownRank
+    shownRank = race.rank
+    rankAge = 0
+    $('pos').classList.remove('up', 'down')
+    $('pos').offsetWidth
+    $('pos').classList.add(gained ? 'up' : 'down')
+    if (gained && t > 3) {
+      audio.fx('pass')
+      if (tNotice <= 0) notice(ordinal(shownRank) + ' place', '#ffcf5c', 0.9)
+    }
+  }
   showValue('lap', race.nextLap)
   $('clock').textContent = fmt(t)
   showValue('speed', Math.round(p.v * 3.6))
@@ -607,7 +722,8 @@ function hud(dt) {
   red = Math.max(0, red - 1.6 * dt)
   $('hitfx').style.opacity = red
   let tip = ''
-  if (count > 0 || (p.v < 0.7 && !auto && !control().gas))
+  if (mode === 'finish') tip = ''
+  else if (count > 0 || (p.v < 0.7 && !auto && !control().gas))
     tip = auto ? 'Auto throttle • Steer with arrows' : 'Hold W or ↑ to accelerate'
   else if (t < 3.6 && !auto) tip = 'A / D  or  ← / →  to steer'
   else if (p.shield) tip = 'Shield • ' + p.shield.toFixed(1) + ' s'
@@ -628,14 +744,20 @@ function hud(dt) {
   }
 }
 function tick(time) {
-  if (mode !== 'count' && mode !== 'race') return
+  if (mode !== 'count' && mode !== 'race' && mode !== 'finish') return
   let dt = clamp((time - stamp) * 0.001, 0.001, 0.1)
   stamp = time
-  const input = control()
+  const g = gamepad()
+  if (g?.pause && mode !== 'finish') return pause()
+  if (g?.item) use()
+  const input = control(g)
   if (mode === 'count') {
     count -= dt
+    if (intro) view.orbit = sweep(count)
     if (count <= 0) {
       mode = 'race'
+      intro = false
+      view.orbit = 0
       big('GO!', 0.79, '#ffb21f')
       audio.fx('go')
     } else if (lastCount !== Math.ceil(count)) {
@@ -643,15 +765,24 @@ function tick(time) {
       big(lastCount, 1.1)
       audio.fx('count')
     }
+  } else if (mode === 'finish') {
+    // Slow the moment the line is crossed, then circle the bike while rivals come home.
+    outro += dt
+    const slow = dt * (0.3 + 0.7 * ease(clamp((outro - 0.35) / 0.9, 0, 1)))
+    const steps = Math.ceil(slow * 100)
+    for (let i = 0; i < steps; i++) race.step(slow / steps, { gas: true, steer: 0, coast: true })
+    view.orbit = 2.5 * ease(clamp(outro / 3, 0, 1))
+    if (race.rank <= 3) view.confetti(center(race.p.s))
+    if (outro > 3.2) return end()
   } else {
     let steps = Math.ceil(dt * 100)
     for (let i = 0; i < steps; i++) race.step(dt / steps, input)
   }
   hud(dt)
-  view.render(dt)
+  view.render(dt, input)
   audio.sound(race.p, input.gas, race.riders.filter((r) => Math.abs(r.s - race.p.s) < 10).length)
-  if (race.finished) end()
-  else animate()
+  if (race.finished && mode === 'race') cross()
+  if (mode !== 'results') animate()
 }
 let pending = 0
 function animate() {

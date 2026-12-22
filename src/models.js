@@ -37,6 +37,29 @@ export function mat(color, style = 'matte') {
   }
   return paints.get(id)
 }
+// Paint and chrome reflect one capture of the city, strongest at glancing angles.
+let surroundings
+function polish(m, kind) {
+  const strength = { metal: 0.6, gloss: 0.3 }[kind]
+  if (!strength || !surroundings) return
+  m.envMap = surroundings
+  m.combine = T.MixOperation
+  m.reflectivity = strength
+  m.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <envmap_fragment>',
+      T.ShaderChunk.envmap_fragment.replaceAll(
+        'specularStrength * reflectivity',
+        'specularStrength * reflectivity * (.2 + .8 * pow(1. - saturate(dot(normalize(vViewPosition), normal)), 2.5))',
+      ),
+    )
+  }
+  m.needsUpdate = true
+}
+export function reflect(texture) {
+  surroundings = texture
+  for (const [kind, m] of types) polish(m, kind)
+}
 export const light = (c) => mat(c, 'light'),
   metal = (c) => mat(c, 'metal'),
   gloss = (c) => mat(c, 'gloss')
@@ -122,6 +145,7 @@ export function bake(root, paintsToSwap) {
         let q = mat(0xffffff, key).clone()
         q.vertexColors = true
         q.userData = {}
+        polish(q, key)
         types.set(key, q)
       }
       m = types.get(key)
@@ -461,7 +485,7 @@ export function motorcycle(t) {
   const tail = halo(lean, 0, 0.834, 1.027, 0.69, 0xff1537, 0.43)
   tail.scale.y = 0.35
   const shield = mesh(
-    g,
+    lean,
     new T.SphereGeometry(1, 24, 16),
     new T.ShaderMaterial({
       transparent: true,
@@ -484,6 +508,6 @@ export function motorcycle(t) {
 const boostLight = flat(glowTex('#86ffff', 'rgba(0,142,255,.52)'), {
   transparent: true,
   blending: T.AdditiveBlending,
-  opacity: 0.74,
+  opacity: 0.6,
   depthWrite: false,
 })

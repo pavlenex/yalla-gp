@@ -61,6 +61,7 @@ for (const [s, x] of [
   [1931, 0],
 ])
   place('slick', s, x, 1.46)
+const ACE = 15
 const gap = (s, t) => mod(t - s + L / 2, L) - L / 2
 const reduce = (e, k, dt) => (e[k] = Math.max(0, e[k] - dt))
 export class Race {
@@ -96,7 +97,7 @@ export class Race {
       target: 0,
       think: 0,
       skill: [0, 0.93, 0.87, 1, 0.95, 0.9, 0.97, 1.02][i],
-      last: -1,
+      last: null,
       done: 0,
     }))
     this.p = this.riders[0]
@@ -228,8 +229,19 @@ export class Race {
     if (r.item && (r.clock -= dt) <= 0) this.fire(r)
     return clamp((r.target - r.x) * 0.48 + c * r.v * r.v * 0.023, -0.94, 0.94)
   }
+  // Finishing order. Riders still on track show the distance they have left.
+  get results() {
+    return this.order.map((r, i) => ({
+      place: i + 1,
+      team: r.team,
+      player: r === this.p,
+      time: r.done,
+      left: r.done ? 0 : finish - r.s,
+    }))
+  }
+  // After the player finishes, input.coast keeps the field moving for the finish shot.
   step(dt, input) {
-    if (this.finished) return
+    if (this.finished && !input.coast) return
     this.time += dt
     for (let item of this.fields) if (item.timer > 0) reduce(item, 'timer', dt)
     const p = this.p
@@ -258,6 +270,8 @@ export class Race {
         let pull = clamp(diff * 0.065, -6.8, 7.2)
         if (this.time < 5) pull *= 0.45
         if (finish - p.s < 250) pull *= 0.25
+        // The three strongest rivals keep pace with a player who breaks away.
+        if (diff > 30 && r.skill > 0.96) pull = Math.min(ACE, diff * 0.24)
         max = (53.65 - Math.min(13, bend * 580)) * r.skill + pull
       }
       if (boost) max += player ? 17 : 12
@@ -310,8 +324,9 @@ export class Race {
         let d = gap(r.s, o.s)
         if (d > (o.type === 'pad' ? 3 : 0.62) || d < (o.type === 'pad' ? -3 : -0.7) - (r.s - prev)) continue
         if (o.type === 'pad') {
-          if (r.last !== o.s) {
-            r.last = o.s
+          // One boost per pass. The same pad works again on the next lap.
+          if (r.last === null || Math.abs(r.s - r.last) > 20) {
+            r.last = r.s
             r.boost = 1.68
             if (player) this.boosts++
             this.event('boost', r)

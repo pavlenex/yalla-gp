@@ -111,6 +111,9 @@ export function fx(k) {
     case 'fire':
       note(720, 100, 0.32, 0.21, 'triangle')
       break
+    case 'pass':
+      note(620, 930, 0.12, 0.12)
+      break
     case 'boost':
       note(95, 930, 0.5, 0.13, 'sawtooth')
       break

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { Race } from '../src/race.js'
 import { teams } from '../src/companies.js'
+import { L } from '../src/shared.js'
 let seed = 19034
 Math.random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
 function step(r, n = 1, steer = 0) {
@@ -68,3 +69,32 @@ assert.equal(r.splits.length, 3)
 assert(Math.abs(r.p.done - r.splits.reduce((a, b) => a + b)) < 0.001)
 assert(r.boxes > 0 && r.boosts > 0 && r.hits > 0)
 console.log({ splits: r.splits, rank: r.rank, boxes: r.boxes, hits: r.hits, boosts: r.boosts })
+{
+  // The same pad boosts again on the next lap, even if no other pad was hit between.
+  const r = new Race(0),
+    p = r.p,
+    pad = r.fields.find((f) => f.type === 'pad')
+  r.fields = [pad]
+  for (const lap of [0, 1]) {
+    p.s = pad.s - 5 + lap * L
+    p.x = pad.x
+    p.vx = 0
+    p.v = 40
+    p.boost = 0
+    step(r, 20)
+    assert.equal(r.boosts, lap + 1)
+  }
+}
+{
+  // Coasting after the flag brings rivals home without changing the player's time.
+  const place = r.rank,
+    time = r.p.done
+  for (let i = 0; i < 600; i++) r.step(1 / 60, { gas: true, steer: 0, coast: true })
+  assert.equal(r.p.done, time)
+  assert.equal(r.rank, place)
+  assert.deepEqual(
+    r.results.map((o) => o.place),
+    [1, 2, 3, 4, 5, 6, 7, 8],
+  )
+  assert.equal(r.results.filter((o) => o.player).length, 1)
+}

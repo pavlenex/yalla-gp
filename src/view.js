@@ -17,10 +17,13 @@ import {
   halo,
   motorcycle,
   mat,
+  reflect,
 } from './models'
 import { city } from './city'
 import { inventory } from './race'
 import { nextQuality } from './quality.js'
+import { Post } from './post'
+import { Tyres } from './effects'
 const pool = {}
 function prefab(type) {
   if (pool[type]) return pool[type].clone()
@@ -167,6 +170,11 @@ export class View {
     this.scene = new T.Scene()
     this.camera = new T.PerspectiveCamera(54, innerWidth / innerHeight, 0.065, 1250)
     $('world').appendChild(this.renderer.domElement)
+    this.post = new Post(this.renderer)
+    // Phones start with the direct path. A weak GPU drops to it before losing resolution.
+    this.glow = !matchMedia('(pointer: coarse)').matches
+    this.tyres = new Tyres(this.scene)
+    this.orbit = 0
     this.dynamic = group(this.scene)
     this.sparks = []
     this.dust = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1), new T.MeshBasicMaterial(), 220)
@@ -179,13 +187,84 @@ export class View {
     this.sampling = 0
     this.frames = 0
     this.cappedFrames = 0
+    this.trial = 0
+    this.tried = false
     this.resize()
     this.active = []
     this.x = 0
     this.jolt = 0
   }
+  // Capture the skyline once for paint, chrome and tower glass.
+  mirror() {
+    const target = new T.WebGLCubeRenderTarget(256, {
+      type: T.HalfFloatType,
+      generateMipmaps: true,
+      minFilter: T.LinearMipmapLinearFilter,
+    })
+    const eye = new T.CubeCamera(0.5, 1200, target)
+    eye.position.copy(at(690, 0, 3))
+    this.sky.position.copy(eye.position)
+    this.scene.add(eye)
+    eye.update(this.renderer, this.scene)
+    this.scene.remove(eye)
+    reflect(target.texture)
+    for (const m of this.scene.userData.glass)
+      Object.assign(m, {
+        envMap: target.texture,
+        combine: T.MixOperation,
+        reflectivity: 0.13,
+        needsUpdate: true,
+      })
+  }
+  // Compile for the output that will be used, so the first frame does not stall.
+  async compile() {
+    const { renderer, scene, camera } = this
+    renderer.setRenderTarget(this.glow ? this.post.frame : null)
+    if (renderer.extensions?.has('KHR_parallel_shader_compile')) {
+      const ready = renderer.compileAsync(scene, camera)
+      renderer.setRenderTarget(null)
+      await Promise.race([ready, new Promise((resolve) => setTimeout(resolve, 2500))])
+    } else {
+      renderer.compile(scene, camera)
+      renderer.setRenderTarget(null)
+      await new Promise(requestAnimationFrame)
+    }
+  }
+  // Try the direct path once before cutting resolution. Restore the glow if dropping it gained nothing.
+  adapt(fps, steady30) {
+    if (this.trial) {
+      const gained = fps > this.trial * 1.08
+      this.trial = 0
+      if (!gained) {
+        this.glow = true
+        this.resize()
+        return
+      }
+    }
+    if (this.glow && !this.tried && fps < 48) {
+      this.tried = true
+      this.trial = fps
+      this.glow = false
+      return
+    }
+    const next = nextQuality(this.quality, fps, steady30)
+    if (next !== this.quality) {
+      this.quality = next
+      this.resize()
+    }
+  }
   async reset(race) {
-    if (!this.sky) this.sky = await city(this.scene)
+    if (!this.sky) {
+      this.sky = await city(this.scene)
+      this.mirror()
+    }
+    this.trial = 0
+    this.tried = false
+    this.sampling = 0
+    this.frames = 0
+    this.cappedFrames = 0
+    this.orbit = 0
+    this.tyres.reset()
     // Body meshes are cached by team. Dispose only race-specific effects.
     for (const b of this.bikes || []) {
       b.shield.geometry.dispose()
@@ -228,6 +307,8 @@ export class View {
     const ratio = Math.min(window.devicePixelRatio, 1.65, Math.sqrt(2000000 / (w * h))) * this.quality
     // Resize the WebGL buffer once. A quality change leaves the HUD canvas alone.
     this.renderer.setDrawingBufferSize(w, h, ratio)
+    if (this.glow) this.post.resize()
+    this.tyres.smoke.material.uniforms.height.value = h * ratio
     const c = $('lines')
     if (c.width !== w || c.height !== h) {
       c.width = w
@@ -250,6 +331,28 @@ export class View {
     }
     if (this.sparks.length > 215) this.sparks.splice(0, this.sparks.length - 215)
   }
+  confetti(pos) {
+    for (let i = 0; i < 5 && this.sparks.length < 215; i++)
+      this.sparks.push({
+        p: pos
+          .clone()
+          .add(new V((Math.random() - 0.5) * 5, 2.6 + Math.random() * 1.6, (Math.random() - 0.5) * 5)),
+        v: new V((Math.random() - 0.5) * 3, 1 + Math.random() * 2, (Math.random() - 0.5) * 3),
+        t: 0,
+        life: 1.2 + Math.random(),
+        paper: true,
+        col: new T.Color(teams[Math.floor(Math.random() * teams.length)].color),
+      })
+  }
+  // Smoke and rubber appear when a tyre slides, brakes hard or launches.
+  tread(r, dt, braking) {
+    const launch = this.race.time > 0 && this.race.time < 1.1 && r.v > 0.5
+    const slide = (r.slip > 0 || r.spin > 0) && r.v > 9
+    if (!launch && !slide && !(braking && r.v > 14)) return
+    this.tyres.skid(r)
+    if (Math.random() < dt * (launch ? 46 : 34))
+      this.tyres.puff(at(r.s - 0.9, r.x + (Math.random() - 0.5) * 0.3, 0.2), launch ? 0.8 : 0.62, 0.34, 1.2)
+  }
   event(k, r, d) {
     if (k === 'pickup' || k === 'hit' || k === 'scrape' || k === 'block' || k === 'bump' || k === 'boost') {
       const col = {
@@ -270,9 +373,10 @@ export class View {
     this.sparks = this.sparks.filter((a) => a.t < a.life)
     this.sparks.forEach((a, i) => {
       a.t += dt
-      a.v.y -= 12 * dt
+      a.v.y -= (a.paper ? 2.4 : 12) * dt
+      if (a.paper) a.v.multiplyScalar(1 - 1.1 * dt)
       a.p.addScaledVector(a.v, dt)
-      let sz = 0.062 * (1 - a.t / a.life)
+      let sz = a.paper ? 0.07 * Math.min(1, (a.life - a.t) * 3) : 0.062 * (1 - a.t / a.life)
       o.position.copy(a.p)
       o.rotation.set(a.t * 5, a.t * 12, i * 1.52)
       o.scale.set(sz, sz * 3, sz)
@@ -309,20 +413,15 @@ export class View {
       }
     }
   }
-  render(dt) {
+  render(dt, input) {
     this.t += dt
     if (dt > 0) {
       this.sampling += dt
       this.frames++
       if (Math.abs(dt - 1 / 30) < 0.003) this.cappedFrames++
       if (this.sampling > 2.5) {
-        const fps = this.frames / this.sampling
-        const next = nextQuality(this.quality, fps, this.cappedFrames >= this.frames * 0.9)
+        this.adapt(this.frames / this.sampling, this.cappedFrames >= this.frames * 0.9)
         this.cappedFrames = 0
-        if (next !== this.quality) {
-          this.quality = next
-          this.resize()
-        }
         this.frames = 0
         this.sampling = 0
       }
@@ -353,7 +452,11 @@ export class View {
       shield.rotation.y = time
       flame.visible = r.boost > 0
       flame.scale.z = 1 + 0.088 * Math.sin(65 * time)
-      tail.material.opacity = r.boost ? 0.29 : 0.59
+      const braking = i === 0 && !!input?.brake
+      tail.material.opacity = braking ? 1 : r.boost ? 0.29 : 0.59
+      tail.scale.setScalar(braking ? 1.15 : 0.69)
+      tail.scale.y = braking ? 0.62 : 0.35
+      if (dt && distance < 70) this.tread(r, dt, braking)
     })
     race.fields.forEach((f, i) => {
       const { g, m } = this.objects[i]
@@ -392,6 +495,18 @@ export class View {
     let distance = 5.44 + portrait * 1.45 + zoom * 0.44 - pace * 0.15
     let camPos = at(p.s - distance, this.x, 2.62 + portrait * 0.45 + zoom * 0.15 - 0.17 * pace)
     let look = at(p.s + 11, p.x * 0.8 + this.x * 0.2 + p.vx * 0.099, 0.16)
+    if (this.orbit) {
+      // Opening sweep and finish shot: circle the rider, then settle behind.
+      const a = this.orbit,
+        swing = Math.min(1, a / 0.7),
+        reach = distance + a * 0.75
+      camPos = at(
+        p.s - Math.cos(a) * reach,
+        this.x + Math.sin(a) * Math.min(reach, 6.4),
+        camPos.y - at(p.s - distance).y - swing * 0.35 + Math.sin(a) * 0.5,
+      )
+      look.lerp(at(p.s + 0.4, p.x, 0.95), swing)
+    }
     camPos.x += this.jolt * (Math.random() - 0.5)
     camPos.y += this.jolt * (Math.random() - 0.5) + Math.sin(time * 81) * pace * 0.006
     cam.position.copy(camPos)
@@ -399,11 +514,14 @@ export class View {
     cam.rotateZ(-this.roll * 0.084)
     cam.fov = 52 + portrait * 14 + pace * 6.4 + zoom * 7
     cam.updateProjectionMatrix()
+    this.scene.userData.ripples.offset.set(time * 0.006, time * 0.011)
     const sun = this.scene.userData.sun
     sun.target.position.copy(at(p.s + 14))
     sun.position.copy(sun.target.position).add(new V(55, 56, -61))
     this.sky.position.copy(cam.position)
+    this.tyres.update(dt)
     this.updateFx(dt, p)
-    this.renderer.render(this.scene, cam)
+    if (this.glow) this.post.render(this.scene, cam, this.reduced.matches ? 0 : zoom)
+    else this.renderer.render(this.scene, cam)
   }
 }
