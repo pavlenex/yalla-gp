@@ -1934,10 +1934,6 @@ kbd {
     padding: 8px 10px;
     font-size: 13px;
   }
-  #dialog:has(.order) .cta {
-    font-size: 17px;
-    margin: 12px 2% 4px;
-  }
   #dialog:has(.order) .secondary {
     padding: 10px 4px;
     font-size: 12px;
@@ -1969,7 +1965,43 @@ kbd {
   .order li {
     padding: 3px 8px;
   }
-  #dialog:has(.order) .cta {
-    margin-top: 11px;
+}
+.resultShare {
+  display: flex;
+  align-items: stretch;
+  gap: 14px;
+  padding-left: 5px;
+  margin: 18px 0 20px;
+}
+#dialog #shareResult {
+  flex: 1;
+  margin: 0;
+  font-size: clamp(16px, 4vw, 20px);
+  text-decoration: none;
+  gap: 0.4em;
+}
+#shareResult svg {
+  position: static;
+  width: 1.15em;
+  height: 1.15em;
+}
+#saveCard {
+  flex: 0 0 31%;
+  padding: 6px 4px;
+}
+#dialog:has(.order) .actions {
+  gap: 7px;
+}
+@media (max-width: 440px), (max-height: 480px) {
+  #dialog:has(.order) .secondary {
+    font-size: clamp(11px, 3.1vw, 13px);
+    padding: 10px 3px;
+    min-height: 44px;
+  }
+  .resultShare {
+    margin: 12px 0 14px;
+  }
+  #dialog #shareResult {
+    font-size: 16px;
   }
 }

@@ -171,7 +171,7 @@ export function leaderboard(modal, title, selection) {
     personal = $('myTimes')
   const brands = $('companies')
   $('shareTeam').onclick = () => sharePick(selection)
-  $('copyLink').onclick = () => sharePick(selection, undefined, true)
+  $('copyLink').onclick = () => sharePick(selection, true)
   $('shareTeam').textContent = 'Share ' + teams[selection].name
   let generation = 0
   async function companies() {
@@ -288,15 +288,13 @@ function toast(text) {
   clearTimeout(hideToast)
   hideToast = setTimeout(() => (element.hidden = true), 3200)
 }
-export async function sharePick(id, ms, copyOnly = false) {
+async function sharePick(id, copyOnly = false) {
   const pick = teams[id]
   const hosted = location.protocol === 'https:' && !!SCORES_URL
   const url = new URL(hosted ? GAME_URL : publicBoard)
   url.searchParams.set('team', pick.slug)
   const title = 'Yalla GP · Race your favorite delivery'
-  const text = ms
-    ? 'I finished in ' + timeLabel(ms) + ' for ' + pick.name + ' in Yalla GP. Can you beat me?'
-    : 'I ride for ' + pick.name + ' in Yalla GP. Who’s your favorite?'
+  const text = 'I ride for ' + pick.name + ' in Yalla GP. Who’s your favorite?'
   const data = { title, text, url: url.href }
   try {
     if (!copyOnly && navigator.share) {

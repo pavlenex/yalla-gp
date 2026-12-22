@@ -1,6 +1,7 @@
 import { $, teams, ico, circuit, L, finish, clamp, mod, center } from './shared'
 import { initialTeam } from './companies'
-import { saveLocal, begin, leaderboard, sharePick, online } from './scores'
+import { saveLocal, begin, leaderboard, online } from './scores'
+import { setupResultSharing } from './result.js'
 let run = null,
   focusBefore = null
 import { Race, inventory } from './race'
@@ -78,7 +79,6 @@ select(initialTeam(new URLSearchParams(location.search).get('team')))
 let localOnly = read('YallaGP.localOnly', 'false') === 'true'
 $('menu').hidden = false
 $('actions').hidden = false
-$('sharePick').onclick = () => sharePick(team)
 $('route').innerHTML = circuit()
 $('length').textContent = ((L * 3) / 1000).toFixed(1) + ' KM'
 $('map').innerHTML = circuit(true)
@@ -125,7 +125,6 @@ function screens(m) {
   $('hud').hidden = menu
   $('help').hidden = !menu
   $('board').hidden = !menu
-  $('sharePick').hidden = !menu
   $('freeze').hidden = menu
   mode = m
   $('overlay').hidden = true
@@ -478,13 +477,13 @@ function end() {
     'results',
     '<div class="half">' +
       title('YALLA GP  /  ' + teams[team].name.toUpperCase(), '<em>' + pos + suffix + '</em> PLACE') +
-      '<div class="summary"><span><small>TOTAL TIME</small>' +
+      '<div class="summary"><span><small>TIME</small>' +
       fmt(total) +
       '</span><span><small>BOXES</small>' +
       race.boxes +
-      '</span><span><small>HITS LANDED</small>' +
+      '</span><span><small>HITS</small>' +
       race.hits +
-      '</span><span><small>BOOST PADS</small>' +
+      '</span><span><small>BOOSTS</small>' +
       race.boosts +
       '</span></div>' +
       '<div class="splits">' +
@@ -492,16 +491,19 @@ function end() {
       '</div><p class="record">' +
       (pb ? 'New personal best!' : 'Personal best  ' + fmt(old)) +
       '</p>' +
+      '<div class="resultShare">' +
+      '<a class="cta" id="shareResult" target="_blank" rel="noopener noreferrer" aria-label="Share on X (opens in a new tab)">' +
+      'SHARE ON <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 2h6.9l5.5 7.3L19.8 2h2.5l-7.7 8.8L23 22h-6.9l-5.8-7.8L3.5 22H1l8.1-9.3zm3.8 1.8L17 20.2h2.3L7 3.8z" fill-rule="evenodd"/></svg></a>' +
+      '<button class="secondary" id="saveCard" disabled>Save image</button></div>' +
       (saved ? '' : '<p class="footnote">Storage is unavailable. Times last for this session.</p>') +
       (run ? '<div id="submitRun" class="submitRun" aria-live="polite"></div>' : '') +
       '</div><div class="half"><ol class="order" aria-label="Finishing order">' +
       order +
       '</ol>' +
-      primary('again', 'RACE AGAIN') +
       '<div class="actions">' +
+      btn('again', 'Race again') +
       btn('home', 'Change team') +
       btn('showBoard', 'Leaderboard') +
-      btn('shareResult', 'Share') +
       '</div></div>',
   )
   // The content security policy blocks style attributes, so set team colors here.
@@ -510,6 +512,7 @@ function end() {
     .querySelectorAll('.order li')
     .forEach((el, i) => el.style.setProperty('--team', teams[riders[i].team].color))
   run?.attach($('submitRun'))
+  setupResultSharing(teams[team], fmt(total), ordinal(pos))
 }
 $('freeze').onclick = pause
 $('overlay').onclick = (e) => {
@@ -519,7 +522,6 @@ $('overlay').onclick = (e) => {
     return
   }
   const fn = {
-    shareResult: () => sharePick(team, Math.round(race.p.done * 1000)),
     closeBoard: closeGuide,
     closePrivacy: closeGuide,
     donePrivacy: closeGuide,

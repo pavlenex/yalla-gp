@@ -3,6 +3,22 @@ import assert from 'node:assert/strict'
 import { reportLap, minimumElapsed, minimumRaceMs } from '../src/timing.js'
 import { nextQuality } from '../src/quality.js'
 import { initialTeam, teams } from '../src/companies.js'
+import { resultPost } from '../src/result.js'
+
+test('every result opens an X draft with the exact time, position and a public team link', () => {
+  for (const team of teams) {
+    const { href, caption } = resultPost(team, '01:48.578', '2nd')
+    const url = new URL(href)
+    assert.equal(url.origin + url.pathname, 'https://x.com/intent/tweet')
+    assert.deepEqual([...url.searchParams.keys()], ['text', 'url'])
+    const text = url.searchParams.get('text')
+    const challenge = url.searchParams.get('url')
+    assert(text.includes(team.name) && text.includes('01:48.578') && text.includes('2nd'))
+    assert.equal(challenge, 'https://yallagp.com/?team=' + team.slug)
+    assert.equal(caption, text + '\n' + challenge)
+    assert(caption.length < 280)
+  }
+})
 
 test('every rider can land on the menu and shared team links take priority', () => {
   teams.forEach(({ slug }, index) => {

@@ -48,6 +48,8 @@ const covers = teams.map(({ slug, name }, index) => {
   return fs.statSync(dir + file).size
 })
 assert.doesNotMatch(html + css + js, /voteHint|Start to vote|One favorite per browser/)
+assert.doesNotMatch(html, /id="sharePick"|Share your pick/)
+assert(js.includes('https://x.com/intent/tweet'))
 assert.match(html, /Choose your favorite delivery service/)
 assert.match(html, /<title>Yalla GP · Race your favorite delivery<\/title>/)
 assert.doesNotMatch(html + js, /Dubai Rush|Delivery GP/i)
