@@ -30,6 +30,12 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm audit --omit=dev --audit-level=high
       - run: npm test
+      - name: Validate the leaderboard locally
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          npm run db:local
+          ./node_modules/.bin/wrangler deploy --dry-run
       - run: npm run build
       - run: npm run check:site
       - name: Upload only the public game files

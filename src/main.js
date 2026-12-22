@@ -197,6 +197,10 @@ function event(k, r, d) {
 }
 async function start() {
   if (mode === 'boot') return
+  run?.close()
+  run = null
+  resultNodes = []
+  $('toast').hidden = true
   boot++
   let token = boot
   mode = 'boot'
@@ -215,6 +219,7 @@ async function start() {
     const firstRace = !view
     if (firstRace) {
       view = new View()
+      await new Promise(requestAnimationFrame)
       view.renderer.domElement.addEventListener('webglcontextlost', (event) => {
         event.preventDefault()
         pause()
@@ -224,10 +229,21 @@ async function start() {
       })
     }
     race = new Race(team, event)
-    view.reset(race)
-    // Submit shaders together without blocking the grid on an asynchronous readiness poll.
-    if (firstRace) view.renderer.compile(view.scene, view.camera)
-    else view.resize()
+    await view.reset(race)
+    if (firstRace) {
+      // Give the loading screen a frame between scene setup and shader work.
+      await new Promise(requestAnimationFrame)
+      const { renderer, scene, camera } = view
+      if (renderer.extensions?.has('KHR_parallel_shader_compile')) {
+        await Promise.race([
+          renderer.compileAsync(scene, camera),
+          new Promise((resolve) => setTimeout(resolve, 2500)),
+        ])
+      } else {
+        renderer.compile(scene, camera)
+        await new Promise(requestAnimationFrame)
+      }
+    } else view.resize()
     race.riders.forEach((r) => $('dot' + r.id).setAttribute('fill', teams[r.team].color))
     count = 3
     lastCount = 0
@@ -316,10 +332,11 @@ $('privacy').onclick = () => {
       title('YALLA GP', 'Privacy') +
       '<p class="footnote">This browser saves your team, settings and best times. Opening the leaderboard requests public standings from Cloudflare.</p>' +
       (online
-        ? '<p class="footnote">Online races send your team, a random browser ID for voting and lap times. Your favorite stays on the board until you change it. Clearing browser data creates a new ID and leaves your old vote in place.</p>' +
+        ? '<p class="footnote">Online races send your team, a random voting ID and lap times. Clearing browser data leaves your previous vote in place. To limit new votes, we count them by network using a temporary code that changes hourly. The game database stores no IP addresses.</p>' +
           '<p class="footnote">Race tickets expire after 30 minutes. Posting a time is optional. The fastest 100 results are kept and the top 10 show your initials, team and time publicly.</p>' +
           '<label class="localChoice"><input type="checkbox" id="localOnly">Race locally without voting or sending times</label>'
         : '<p class="footnote">This version races locally. It sends no votes or lap times.</p>') +
+      '<p class="footnote">Yalla GP is an independent game. The featured brands do not sponsor or endorse it.</p>' +
       primary('donePrivacy', 'DONE'),
   )
   const choice = $('localOnly')
@@ -384,6 +401,10 @@ function resume() {
   animate()
 }
 function home() {
+  run?.close()
+  run = null
+  resultNodes = []
+  $('toast').hidden = true
   boot++
   clear()
   audio.silence()

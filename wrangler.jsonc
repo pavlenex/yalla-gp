@@ -14,6 +14,7 @@
     }
   ],
   "ratelimits": [
+    { "name": "NEW_VOTES", "namespace_id": "71924", "simple": { "limit": 3, "period": 60 } },
     { "name": "STARTS", "namespace_id": "71921", "simple": { "limit": 12, "period": 60 } },
     { "name": "WRITES", "namespace_id": "71922", "simple": { "limit": 36, "period": 60 } },
     { "name": "READS", "namespace_id": "71923", "simple": { "limit": 60, "period": 60 } }

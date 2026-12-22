@@ -343,7 +343,13 @@ function gantry(world, s, text, arabic, number, finish = false) {
   }
   bake(g)
 }
-export function city(scene) {
+export async function city(scene) {
+  let lastFrame = performance.now()
+  async function giveTimeToPaint() {
+    if (performance.now() - lastFrame < 12) return
+    await new Promise(requestAnimationFrame)
+    lastFrame = performance.now()
+  }
   scene.background = new T.Color(0x184d93)
   scene.fog = new T.FogExp2(0xffc7a6, 0.0048)
   let sky = skybox()
@@ -363,7 +369,9 @@ export function city(scene) {
   let back = new T.DirectionalLight(0xc5deff, 0.79)
   back.position.set(-5, 5, 9)
   scene.add(back)
+  await giveTimeToPaint()
   makeRoad(world)
+  await giveTimeToPaint()
   const tide = mulberry(81)
   const ripples = mapped(
     texture(512, 512, (c, w, h) => {
@@ -405,6 +413,7 @@ export function city(scene) {
   gantry(world, 1120, 'Dubai Canal', 'قناة دبي المائية', 'D69')
   gantry(world, 1580, 'Jumeirah', 'جميرا', 'D94')
   gantry(world, 1897, 'Burj Khalifa', 'برج خليفة', 'D71')
+  await giveTimeToPaint()
   let facades = makeFacades(),
     tree = palmTree()
   let adverts = Array.from({ length: 6 }, (_, i) =>
@@ -446,6 +455,7 @@ export function city(scene) {
   )
   // Group street furniture by distance to keep the number of submitted meshes low.
   for (let k = 0; k < 20; k++) {
+    await giveTimeToPaint()
     const section = group(world),
       palmLoc = []
     for (let j = 0; j < 10; j++) {

@@ -1,0 +1,47 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { reportLap, minimumElapsed, minimumRaceMs } from '../src/timing.js'
+import { nextQuality } from '../src/quality.js'
+
+test('short connection losses and server outages recover after a bounded delay', async () => {
+  let time = 0
+  const tries = []
+  const result = await reportLap(
+    async () => {
+      tries.push(time)
+      if (time < 600) throw new TypeError('Offline')
+      return { ok: true }
+    },
+    async (ms) => (time += ms),
+  )
+  assert.deepEqual(tries, [0, 800])
+  assert(result.ok)
+  for (const status of [400, 403, 409, 429, 503]) {
+    let attempts = 0
+    await assert.rejects(
+      reportLap(
+        async () => {
+          attempts++
+          throw Object.assign(new Error('Unavailable'), { status })
+        },
+        async () => {},
+      ),
+    )
+    assert.equal(attempts, status === 503 ? 4 : 1)
+  }
+})
+test('race and lap timing bounds stay consistent', () => {
+  assert.equal(minimumElapsed(3), minimumRaceMs)
+  assert.equal(minimumRaceMs, 90000)
+})
+test('30 Hz caps retain resolution while genuinely slow frames reduce it', () => {
+  let quality = 1
+  for (let i = 0; i < 5; i++) quality = nextQuality(quality, 30, true)
+  assert.equal(quality, 1)
+  assert.equal(nextQuality(quality, 29, false), 1)
+  for (let i = 0; i < 5; i++) quality = nextQuality(quality, 19, false)
+  assert.equal(quality, 0.66)
+  for (let i = 0; i < 8; i++) quality = nextQuality(quality, 30, true)
+  assert.equal(quality, 1)
+  assert.equal(nextQuality(0.88, 60, false), 0.94)
+})

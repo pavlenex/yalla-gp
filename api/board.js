@@ -1,3 +1,4 @@
+import { minimumRaceMs } from '../src/timing.js'
 import { teams, standings } from '../src/companies.js'
 export async function renderBoard(url, db) {
   const nonce = crypto.randomUUID().replaceAll('-', '')
@@ -12,7 +13,10 @@ export async function renderBoard(url, db) {
     info = ''
   if (players) {
     const { results } = await db
-      .prepare('SELECT initials, team, elapsed FROM scores ORDER BY elapsed, posted, entry LIMIT 10')
+      .prepare(
+        'SELECT initials, team, elapsed FROM scores WHERE elapsed >= ? ORDER BY elapsed, posted, entry LIMIT 10',
+      )
+      .bind(minimumRaceMs)
       .all()
     for (const [i, entry] of results.entries()) {
       if (!/^[A-Z0-9]{3}$/.test(entry.initials) || !teams[entry.team] || !Number.isSafeInteger(entry.elapsed))
@@ -85,7 +89,7 @@ export async function renderBoard(url, db) {
  <nav><a href="/?${teamQuery}" aria-current="${players ? 'false' : 'page'}">Companies</a><a href="/?tab=players&amp;${teamQuery}" aria-current="${players ? 'page' : 'false'}">Players</a></nav>
  <ol>${rows}</ol><p>${info}</p>
  <p>${players ? 'Players can publish their initials after a race.' : 'Starting an online race casts one vote per browser. Racing for a different service moves your vote.'}</p>
- <button id="share">Share standings</button></main>
+ <button id="share">Share standings</button><p>Independent game. No sponsorship or endorsement by the featured brands.</p></main>
  <script nonce="${nonce}">const link=new URL('${canonical}',location.origin).href,b=document.getElementById('share');b.onclick=async()=>{try{if(navigator.share){await navigator.share({title:document.title,url:link});return}await navigator.clipboard.writeText(link);b.textContent='Link copied'}catch(e){if(e.name!=='AbortError')window.prompt('Copy this link',link)}};</script></body></html>`
   return new Response(body, {
     headers: {

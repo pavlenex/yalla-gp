@@ -8,6 +8,7 @@ function setup() {
   const sqlite = new DatabaseSync(':memory:')
   sqlite.exec(readFileSync('api/migrations/0001_races.sql', 'utf8'))
   sqlite.exec(readFileSync('api/migrations/0002_companies.sql', 'utf8'))
+  sqlite.exec(readFileSync('api/migrations/0003_vote_limits.sql', 'utf8'))
   const changes = () => sqlite.prepare('SELECT total_changes() AS n').get().n
   const DB = {
     prepare(sql) {
@@ -45,7 +46,14 @@ function setup() {
     },
   }
   const allowed = { limit: () => ({ success: true }) }
-  const env = { DB, ALLOWED_ORIGINS: origin, STARTS: allowed, WRITES: allowed, READS: allowed }
+  const env = {
+    DB,
+    ALLOWED_ORIGINS: origin,
+    STARTS: allowed,
+    NEW_VOTES: allowed,
+    WRITES: allowed,
+    READS: allowed,
+  }
   const call = (path, data, now = 0, from = origin, method = data ? 'POST' : 'GET') =>
     handle(
       new Request('https://worker.example/v1/' + path, {
@@ -198,4 +206,67 @@ test('public reads only expose team totals and opted-in score fields', async () 
     const html = await page.text()
     assert(!html.includes(ticket) && !html.includes(voter))
   }
+})
+
+test('race minimum applies to each split and to old tickets at publication', async () => {
+  const { call, sqlite } = setup()
+  const { ticket } = await (await call('start', { team: 1 })).json()
+  const split = (lap, ms, now = ms) => call('lap', { ticket, lap, ms }, now)
+  assert.equal((await split(1, 25000)).status, 400)
+  assert.equal((await split(1, 31999)).status, 400)
+  assert.equal((await split(1, 33000, 1000)).status, 409)
+  assert.equal((await split(1, 33000)).status, 200)
+  assert.equal((await split(2, 61000)).status, 409)
+  assert.equal((await split(2, 62000)).status, 200)
+  assert.equal((await split(3, 90000)).status, 409)
+  assert.equal((await split(3, 91000)).status, 200)
+  assert.equal((await call('post', { ticket, initials: 'YGP' }, 91000)).status, 201)
+  const legacy = await (await call('start', { team: 0 })).json()
+  sqlite.prepare('UPDATE runs SET elapsed=75000, laps=3 WHERE ticket=?').run(legacy.ticket)
+  assert.equal((await call('post', { ticket: legacy.ticket, initials: 'OLD' }, 100000)).status, 409)
+  sqlite.prepare("INSERT INTO scores(initials,team,elapsed,posted) VALUES('OLD',0,75000,0)").run()
+  assert.equal((await (await call('scores')).json()).scores[0].initials, 'YGP')
+})
+
+test('temporary vote limits keep existing favorites, timing and other networks working', async () => {
+  const { env, sqlite, call } = setup()
+  const ip = '192.0.2.1'
+  const start = async (voter, team = 0, now = 0, network = ip) => {
+    const res = await handle(
+      new Request('https://worker.example/v1/start', {
+        method: 'POST',
+        headers: { Origin: origin, 'Content-Type': 'application/json', 'CF-Connecting-IP': network },
+        body: JSON.stringify({ team, voter }),
+      }),
+      env,
+      now,
+    )
+    assert.equal(res.status, 201)
+    return res.json()
+  }
+  const a = crypto.randomUUID()
+  assert.equal((await start(a)).voted, true)
+  assert.equal((await start(a, 1)).voted, true)
+  env.NEW_VOTES = { limit: () => ({ success: false }) }
+  assert.equal((await start(a, 2)).voted, true)
+  const refused = await start(crypto.randomUUID())
+  assert.equal(refused.voted, false)
+  assert.equal((await call('lap', { ticket: refused.ticket, lap: 1, ms: 41000 }, 41000)).status, 200)
+  env.NEW_VOTES = { limit: () => ({ success: true }) }
+  for (let i = 1; i < 12; i++) assert.equal((await start(crypto.randomUUID())).voted, true)
+  assert.equal((await start(crypto.randomUUID())).voted, false)
+  assert.equal((await start(a, 4)).voted, true)
+  const counters = sqlite.prepare('SELECT * FROM vote_limits').all()
+  assert.equal(counters.length, 1)
+  assert.equal(counters[0].used, 12)
+  assert(!JSON.stringify(counters).includes(ip) && !JSON.stringify(counters).includes(a))
+  assert.equal((await start(crypto.randomUUID(), 2, 0, '192.0.2.2')).voted, true)
+  assert.equal((await start(crypto.randomUUID(), 2, 3600000)).voted, true)
+  await worker.scheduled({ scheduledTime: 3600000 }, env)
+  const fresh = sqlite.prepare('SELECT * FROM vote_limits').all()
+  assert.equal(fresh.length, 1)
+  assert.notEqual(fresh[0].bucket, counters[0].bucket)
+  assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM vote_windows').get().n, 1)
+  assert.equal(sqlite.prepare('SELECT SUM(votes) n FROM companies').get().n, 14)
+  assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM favorites').get().n, 14)
 })

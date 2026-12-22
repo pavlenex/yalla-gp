@@ -1348,7 +1348,15 @@ kbd {
   text-shadow: 0 2px 6px #000;
   text-align: center;
 }
+#hud:not([hidden]) ~ #toast {
+  top: max(19vh, calc(env(safe-area-inset-top) + 60px));
+  bottom: auto;
+  max-width: 94vw;
+  padding: 9px 13px;
+  font-size: clamp(11px, 3.5vw, 14px);
+}
 #toast {
+  pointer-events: none;
   position: fixed;
   z-index: 10;
   bottom: 6%;

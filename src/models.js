@@ -79,7 +79,7 @@ export function rod(g, m, a, b, r, r2 = r, n = 10) {
   return o
 }
 // Merge the rigid components of each model into a small set of indexed draw calls.
-export function bake(root) {
+export function bake(root, paintsToSwap) {
   root.updateWorldMatrix(true, true)
   const inv = root.matrixWorld.clone().invert(),
     matrix = new T.Matrix4(),
@@ -91,10 +91,12 @@ export function bake(root) {
     let m = o.material,
       key = m.userData.kind || m
     if (!parts.has(key)) parts.set(key, { p: [], n: [], u: [], c: [], i: [] })
-    let { p, n, u, c, i } = parts.get(key)
+    const part = parts.get(key)
+    let { p, n, u, c, i } = part
     const { position, normal: norm, uv } = o.geometry.attributes,
       idx = o.geometry.index,
       base = p.length / 3
+    if (paintsToSwap?.has(m)) (part.paintRanges ??= []).push([base, base + position.count])
     matrix.multiplyMatrices(inv, o.matrixWorld)
     normal.getNormalMatrix(matrix)
     for (let j = 0; j < position.count; j++) {
@@ -132,6 +134,7 @@ export function bake(root) {
     ])
       if (d.length) g.setAttribute(k, new T.Float32BufferAttribute(d, size))
     g.setIndex(a.i)
+    if (a.paintRanges) g.userData.paintRanges = a.paintRanges
     mesh(root, g, m)
   }
   return root
@@ -242,9 +245,47 @@ function wheel(g, z, w, col) {
   }
   cylinder(g, silver, 0, y, z, 0.046, 0.046, w * 2 + 0.18).rotation.z = pi / 2
 }
+function numberPlate(t) {
+  return flat(
+    texture(192, 82, (c) => {
+      c.fillStyle = '#efece7'
+      c.fillRect(0, 0, 192, 82)
+      c.fillStyle = '#131422'
+      c.textAlign = 'center'
+      c.font = '800 24px Body'
+      c.fillText('YALLA GP', 96, 25)
+      c.font = '900 48px Body'
+      c.fillText('DXB 0' + (t + 1), 96, 71)
+    }),
+  )
+}
+// Every delivery bike uses the same chassis. Share positions, normals and
+// indices across the grid. Only paint, delivery logos and plates vary.
+let template
+function repaint(t) {
+  const bike = template.bike.clone()
+  const color = new T.Color(teams[t].color)
+  for (const part of bike.children) {
+    if (part.material === template.logo) part.material = decal(t)
+    if (part.material === template.plate) part.material = numberPlate(t)
+    const source = part.geometry
+    if (!source.userData.paintRanges) continue
+    const geometry = new T.BufferGeometry()
+    geometry.setIndex(source.index)
+    geometry.setAttribute('position', source.attributes.position)
+    geometry.setAttribute('normal', source.attributes.normal)
+    const paint = source.attributes.color.clone()
+    for (const [from, to] of source.userData.paintRanges)
+      for (let i = from; i < to; i++) paint.setXYZ(i, color.r, color.g, color.b)
+    geometry.setAttribute('color', paint)
+    part.geometry = geometry
+  }
+  return bike
+}
 const cache = {}
 function model(t) {
   if (cache[t]) return cache[t]
+  if (template) return (cache[t] = repaint(t))
   const g = group(),
     team = teams[t],
     col = gloss(team.color),
@@ -364,20 +405,10 @@ function model(t) {
   let logo = decal(t)
   plane(bag, logo, 0, -0.032, 0.283, 0.61, 0.364)
   for (let a of [-1, 1]) plane(bag, logo, 0.352 * a, -0.035, 0, 0.51, 0.33).rotation.y = (a * pi) / 2
-  const plate = flat(
-    texture(192, 82, (c) => {
-      c.fillStyle = '#efece7'
-      c.fillRect(0, 0, 192, 82)
-      c.fillStyle = '#131422'
-      c.textAlign = 'center'
-      c.font = '800 24px Body'
-      c.fillText('YALLA GP', 96, 25)
-      c.font = '900 48px Body'
-      c.fillText('DXB 0' + (t + 1), 96, 71)
-    }),
-  )
+  const plate = numberPlate(t)
   plane(g, plate, 0, 0.706, 1.02, 0.235, 0.103).rotation.x = -0.17
-  return (cache[t] = bake(g))
+  template = { bike: bake(g, new Set([col, mat(cloth)])), logo, plate }
+  return (cache[t] = template.bike)
 }
 // Beyond the pack, model the rider silhouette and delivery case with one draw.
 const distant = []

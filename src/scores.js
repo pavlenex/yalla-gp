@@ -1,5 +1,6 @@
 import { teams, $, ico } from './shared'
 import { standings } from './companies.js'
+import { reportLap, minimumRaceMs } from './timing.js'
 const publicBoard = STANDINGS_URL
 const endpoint = SCORES_URL || publicBoard
 const savedKey = 'DubaiRushGP.times.v2'
@@ -60,21 +61,29 @@ export function begin(team) {
   } catch {
     voter = undefined
   }
+  let active = true
   let chain = request('start', { team, voter })
-    .then((r) => r.ticket || null)
     .catch(() => null)
-  chain.then((ticket) => {
-    if (!ticket || !voter) toast('Local race · Vote not recorded')
-  })
+    .then((result) => {
+      if (!active) return null
+      if (!result?.ticket) toast('Local race · Vote not recorded')
+      else if (!voter) toast('Timing active · Voting unavailable')
+      else if (result.voted === false) toast('Vote limit reached · Timing active')
+      return result?.ticket || null
+    })
   let lap = 0
   return {
+    close() {
+      active = false
+    },
     checkpoint(ms) {
       const n = ++lap
       chain = chain
         .then(async (ticket) => {
-          if (!ticket) return null
-          const send = () => request('lap', { ticket, lap: n, ms })
-          const result = await send().catch(send)
+          if (!ticket || !active) return null
+          const result = await reportLap(() =>
+            active ? request('lap', { ticket, lap: n, ms }) : { ok: false },
+          )
           return result.ok ? ticket : null
         })
         .catch(() => null)
@@ -215,7 +224,13 @@ export function leaderboard(modal, title, selection) {
       try {
         const response = await request('scores')
         rows = response.scores
-          .filter((o) => validRow(o) && typeof o.initials === 'string' && /^[A-Z0-9]{3}$/.test(o.initials))
+          .filter(
+            (o) =>
+              validRow(o) &&
+              o.elapsed >= minimumRaceMs &&
+              typeof o.initials === 'string' &&
+              /^[A-Z0-9]{3}$/.test(o.initials),
+          )
           .slice(0, 10)
       } catch {
         if (current === generation) {

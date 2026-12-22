@@ -20,6 +20,7 @@ import {
 } from './models'
 import { city } from './city'
 import { inventory } from './race'
+import { nextQuality } from './quality.js'
 const pool = {}
 function prefab(type) {
   if (pool[type]) return pool[type].clone()
@@ -166,7 +167,6 @@ export class View {
     this.scene = new T.Scene()
     this.camera = new T.PerspectiveCamera(54, innerWidth / innerHeight, 0.065, 1250)
     $('world').appendChild(this.renderer.domElement)
-    this.sky = city(this.scene)
     this.dynamic = group(this.scene)
     this.sparks = []
     this.dust = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1), new T.MeshBasicMaterial(), 220)
@@ -178,12 +178,14 @@ export class View {
     this.quality = 1
     this.sampling = 0
     this.frames = 0
+    this.cappedFrames = 0
     this.resize()
     this.active = []
     this.x = 0
     this.jolt = 0
   }
-  reset(race) {
+  async reset(race) {
+    if (!this.sky) this.sky = await city(this.scene)
     // Body meshes are cached by team. Dispose only race-specific effects.
     for (const b of this.bikes || []) {
       b.shield.geometry.dispose()
@@ -312,14 +314,11 @@ export class View {
     if (dt > 0) {
       this.sampling += dt
       this.frames++
+      if (Math.abs(dt - 1 / 30) < 0.003) this.cappedFrames++
       if (this.sampling > 2.5) {
         const fps = this.frames / this.sampling
-        const next =
-          fps < 38
-            ? Math.max(0.66, this.quality - 0.12)
-            : fps > 57
-              ? Math.min(1, this.quality + 0.06)
-              : this.quality
+        const next = nextQuality(this.quality, fps, this.cappedFrames >= this.frames * 0.9)
+        this.cappedFrames = 0
         if (next !== this.quality) {
           this.quality = next
           this.resize()

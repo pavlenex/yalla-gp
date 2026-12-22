@@ -1,4 +1,6 @@
 import { renderBoard } from './board.js'
+import { allowVote, pruneVotes } from './votes.js'
+import { firstLapMs, flyingLapMs, minimumElapsed, minimumRaceMs } from '../src/timing.js'
 const lifetime = 30 * 60 * 1000
 const validTicket = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/
 const paths = new Set(['/v1/start', '/v1/lap', '/v1/post', '/v1/scores', '/v1/companies', '/'])
@@ -74,7 +76,10 @@ export async function handle(request, env, now = Date.now()) {
     }
     if (read) {
       const { results } = await db
-        .prepare('SELECT initials, team, elapsed FROM scores ORDER BY elapsed, posted, entry LIMIT 10')
+        .prepare(
+          'SELECT initials, team, elapsed FROM scores WHERE elapsed >= ? ORDER BY elapsed, posted, entry LIMIT 10',
+        )
+        .bind(minimumRaceMs)
         .all()
       return reply({ scores: results }, 200, { 'Cache-Control': 'private, max-age=5' })
     }
@@ -96,7 +101,8 @@ export async function handle(request, env, now = Date.now()) {
           .prepare('INSERT INTO runs (ticket,team,started,updated) VALUES (?,?,?,?)')
           .bind(ticket, input.team, now, now),
       ]
-      if (voting) {
+      const voted = voting && (await allowVote(env, input.voter, key, now))
+      if (voted) {
         tasks.push(
           db
             .prepare(
@@ -106,7 +112,7 @@ export async function handle(request, env, now = Date.now()) {
         )
       }
       await db.batch(tasks)
-      return reply({ ticket }, 201)
+      return reply({ ticket, voted }, 201)
     }
     const { ticket, lap, ms, initials } = input
     if (typeof ticket !== 'string' || !validTicket.test(ticket)) return fail(400, 'ticket')
@@ -117,7 +123,7 @@ export async function handle(request, env, now = Date.now()) {
         lap < 1 ||
         lap > 3 ||
         !Number.isInteger(ms) ||
-        ms < lap * 25000 ||
+        ms < minimumElapsed(lap) ||
         ms > lifetime
       )
         return fail(400, 'timing')
@@ -125,10 +131,22 @@ export async function handle(request, env, now = Date.now()) {
       const result = await db
         .prepare(
           `UPDATE runs SET elapsed=?,laps=?,updated=?
-      WHERE ticket=? AND laps=? AND started>=? AND ?-elapsed>=25000
+      WHERE ticket=? AND laps=? AND started>=? AND ?-elapsed>=?
         AND ?-started>=?-4000 AND ?-updated>=21000`,
         )
-        .bind(ms, lap, now, ticket, lap - 1, now - lifetime, ms, now, ms, now)
+        .bind(
+          ms,
+          lap,
+          now,
+          ticket,
+          lap - 1,
+          now - lifetime,
+          ms,
+          lap === 1 ? firstLapMs : flyingLapMs,
+          now,
+          ms,
+          now,
+        )
         .run()
       if (result.meta.changes !== 1) {
         const prior = await db
@@ -149,10 +167,12 @@ export async function handle(request, env, now = Date.now()) {
       db
         .prepare(
           `INSERT INTO scores(initials,team,elapsed,posted)
-      SELECT ?,team,elapsed,? FROM runs WHERE ticket=? AND laps=3 AND started>=?`,
+      SELECT ?,team,elapsed,? FROM runs WHERE ticket=? AND laps=3 AND elapsed>=? AND started>=?`,
         )
-        .bind(initials, now, ticket, now - lifetime),
-      db.prepare('DELETE FROM runs WHERE ticket=? AND laps=3 AND started>=?').bind(ticket, now - lifetime),
+        .bind(initials, now, ticket, minimumRaceMs, now - lifetime),
+      db
+        .prepare('DELETE FROM runs WHERE ticket=? AND laps=3 AND elapsed>=? AND started>=?')
+        .bind(ticket, minimumRaceMs, now - lifetime),
     ])
     // D1 also counts the row removed by trim_board once the table reaches 100.
     return inserted.meta.changes > 0 && consumed.meta.changes === 1
@@ -167,8 +187,10 @@ export default {
     return handle(request, env)
   },
   async scheduled(controller, env) {
-    await env.DB.prepare('DELETE FROM runs WHERE started < ?')
-      .bind(controller.scheduledTime - lifetime)
-      .run()
+    const now = controller.scheduledTime
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM runs WHERE started < ?').bind(now - lifetime),
+      ...pruneVotes(env.DB, now),
+    ])
   },
 }
