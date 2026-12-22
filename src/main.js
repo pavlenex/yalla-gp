@@ -1,4 +1,5 @@
 import { $, teams, ico, circuit, L, finish, clamp, mod, center } from './shared'
+import { initialTeam } from './companies'
 import { saveLocal, begin, leaderboard, sharePick, online } from './scores'
 let run = null,
   focusBefore = null
@@ -56,34 +57,25 @@ const fmt = (t) => {
     (ms % 1000).toString().padStart(3, '0')
   )
 }
+const choices = document.querySelectorAll('[data-team]')
 function select(t) {
   team = Number.isSafeInteger(t) ? mod(t, teams.length) : 0
-  document
-    .querySelectorAll('[data-team]')
-    .forEach((el, i) => el.setAttribute('aria-pressed', String(i === team)))
-  write('DubaiRushGP.team', team)
+  choices.forEach((el, i) => el.setAttribute('aria-pressed', String(i === team)))
+  $('hero').src = choices[team].dataset.cover
 }
 function tap() {
   audio.unlock()
   audio.fx('select')
 }
-document.querySelectorAll('[data-team]').forEach((el, i) => {
+choices.forEach((el, i) => {
   el.insertAdjacentHTML('beforeend', '<b>' + ico('check') + '</b>')
   el.onclick = () => {
     tap()
     select(i)
   }
 })
-const linkedTeam = teams.findIndex((t) => t.slug === new URLSearchParams(location.search).get('team'))
-select(linkedTeam < 0 ? Number(read('DubaiRushGP.team', 0)) : linkedTeam)
+select(initialTeam(new URLSearchParams(location.search).get('team')))
 let localOnly = read('YallaGP.localOnly', 'false') === 'true'
-function voteHint() {
-  $('voteHint').textContent =
-    online && !localOnly
-      ? 'Start to vote · One favorite per browser'
-      : 'Local race · Live standings in Leaderboard'
-}
-voteHint()
 $('menu').hidden = false
 $('actions').hidden = false
 $('sharePick').onclick = () => sharePick(team)
@@ -345,7 +337,7 @@ $('privacy').onclick = () => {
       ico('close') +
       '</button>' +
       title('YALLA GP', 'Privacy') +
-      '<p class="footnote">This browser saves your team, settings and best times. Opening the leaderboard requests public standings from Cloudflare.</p>' +
+      '<p class="footnote">This browser saves your settings and best times. Opening the leaderboard requests public standings from Cloudflare.</p>' +
       (online
         ? '<p class="footnote">Online races send your team, a random voting ID and lap times. Clearing browser data leaves your previous vote in place. To limit new votes, we count them by network using a temporary code that changes hourly. The game database stores no IP addresses.</p>' +
           '<p class="footnote">Race tickets expire after 30 minutes. Posting a time is optional. The fastest 100 results are kept and the top 10 show your initials, team and time publicly.</p>' +
@@ -360,7 +352,6 @@ $('privacy').onclick = () => {
     choice.onchange = () => {
       localOnly = choice.checked
       write('YallaGP.localOnly', localOnly)
-      voteHint()
     }
   }
 }

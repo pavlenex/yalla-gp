@@ -2,6 +2,16 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { reportLap, minimumElapsed, minimumRaceMs } from '../src/timing.js'
 import { nextQuality } from '../src/quality.js'
+import { initialTeam, teams } from '../src/companies.js'
+
+test('every rider can land on the menu and shared team links take priority', () => {
+  teams.forEach(({ slug }, index) => {
+    const random = () => (index + 0.5) / teams.length
+    assert.equal(initialTeam(null, random), index)
+    assert.equal(initialTeam('unknown', random), index)
+    assert.equal(initialTeam(slug, () => assert.fail('Unexpected random choice')), index)
+  })
+})
 
 test('short connection losses and server outages recover after a bounded delay', async () => {
   let time = 0

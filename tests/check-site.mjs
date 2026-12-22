@@ -1,13 +1,14 @@
 import fs from 'node:fs'
 import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
+import { teams } from '../src/companies.js'
 const dir = 'dist/'
 const files = fs.readdirSync(dir)
 const expected = new Set([
   '.nojekyll',
   'index.html',
   'licenses.txt',
-  'grid.webp',
+  ...teams.map(({ slug }) => slug + '.webp'),
   'dubai.webp',
   'race.css',
   'race.js',
@@ -40,7 +41,13 @@ assert(get('licenses.txt').includes('three\n'))
 
 const css = get(files.find((f) => f.endsWith('.css')))
 const js = get(files.find((f) => f.endsWith('.js')))
-assert.equal((html.match(/data-team=/g) || []).length, 5)
+assert.equal((html.match(/data-team=/g) || []).length, teams.length)
+const covers = teams.map(({ slug, name }, index) => {
+  const file = files.find((f) => f.endsWith('-' + slug + '.webp'))
+  assert(html.includes('data-team="' + index + '" data-cover="./' + file + '" aria-label="' + name + '"'))
+  return fs.statSync(dir + file).size
+})
+assert.doesNotMatch(html + css + js, /voteHint|Start to vote|One favorite per browser/)
 assert.match(html, /Choose your favorite delivery service/)
 assert.match(html, /<title>Yalla GP · Race your favorite delivery<\/title>/)
 assert.doesNotMatch(html + js, /Dubai Rush|Delivery GP/i)
@@ -73,5 +80,8 @@ for (const [, url] of (html + css).matchAll(/(?:src="|href="|url\()([^")]+)/g)) 
   assert.match(url, /^\.\/[a-f0-9]{12}-[a-zA-Z0-9.]+$/)
   assert(files.includes(url.slice(2)), url + ' missing')
 }
-assert(total < 1500000, 'Check asset growth above 1.5 MB')
+// The menu fetches just the selected rider. Budget for the largest possible first load.
+const initial = total - covers.reduce((sum, size) => sum + size, 0) + Math.max(...covers)
+assert(initial < 1500000, 'Check initial asset growth above 1.5 MB')
+assert(total < 2400000, 'Check asset growth above 2.4 MB across all five riders')
 console.log('Verified project-relative URLs, CSP and deploy contents · ' + total + ' bytes')

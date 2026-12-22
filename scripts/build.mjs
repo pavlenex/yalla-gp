@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import { createHash } from 'node:crypto'
 import { build } from 'esbuild'
+import { teams } from '../src/companies.js'
 
 const offline = process.argv.includes('--offline')
 const local = process.argv.includes('--local')
@@ -63,7 +64,11 @@ const script =
   )
 const hash = (content) => 'sha256-' + createHash('sha256').update(content).digest('base64')
 const csp = `default-src 'none'; script-src '${hash(script)}'; style-src ${offline ? "'" + hash(css) + "'" : "'self'"}; img-src ${offline ? 'data:' : "'self' data:"}; font-src ${offline ? 'data:' : "'self'"}; connect-src ${api || publicBoard}; base-uri 'none'; form-action 'none'; object-src 'none'`
-const [cover, sky] = ['hero', 'sky'].map((file) => fs.readFileSync('assets/' + file + '.webp'))
+const sky = fs.readFileSync('assets/sky.webp')
+const covers = teams.map(({ slug }) => {
+  const file = slug === 'talabat' ? 'hero' : 'hero-' + slug
+  return asset(slug + '.webp', 'image/webp', fs.readFileSync('assets/' + file + '.webp'))
+})
 let html = get('src/index.html')
   .replace(
     '<meta charset="utf-8">',
@@ -79,7 +84,7 @@ let html = get('src/index.html')
         asset('race.css', 'text/css', css) +
         '">',
   )
-  .replace('HERO_DATA', () => asset('grid.webp', 'image/webp', cover))
+  .replace(/data-team="(\d+)"/g, (match, index) => match + ' data-cover="' + covers[index] + '"')
   .replace('SKY_DATA', () => asset('dubai.webp', 'image/webp', sky))
   .replace('<script>/*APP*/</script>', () =>
     offline
@@ -94,7 +99,7 @@ let html = get('src/index.html')
     offline ? licenses.replaceAll('--', '—') : 'Game and third-party licenses are in licenses.txt',
   )
 if (!offline && !local) {
-  const image = new URL(html.match(/src="([^"]+)" id="hero"/)[1], game).href
+  const image = new URL(covers[0], game).href
   html = html.replace(
     '</title>',
     `</title><link rel="canonical" href="${game}"><meta property="og:url" content="${game}"><meta property="og:image" content="${image}"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:creator" content="@pavlenex">`,

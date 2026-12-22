@@ -5,6 +5,10 @@ export const teams = [
   { name: 'Careem', slug: 'careem', logo: 'Careem', color: '#06bf5d' },
   { name: 'InstaShop', slug: 'instashop', logo: 'InstaShop', color: '#f51d77' },
 ]
+export function initialTeam(slug, random = Math.random) {
+  const linked = teams.findIndex((team) => team.slug === slug)
+  return linked < 0 ? Math.floor(random() * teams.length) : linked
+}
 export function standings(votes) {
   const rows = teams
     .map((brand, team) => {
