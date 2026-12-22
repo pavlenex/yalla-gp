@@ -1,4 +1,4 @@
-import { L, W, finish, curve, mod, clamp, mix, teams, TAU } from './shared.js'
+import { L, W, finish, lapCount, curve, mod, clamp, mix, teams } from './shared.js'
 export const inventory = {
   sauce: { name: 'Hot sauce', desc: 'Seeks a rider', color: '#ff4833' },
   falafel: { name: 'Falafel', desc: 'Triple throw', color: '#ffc042' },
@@ -63,6 +63,12 @@ for (const [s, x] of [
   place('slick', s, x, 1.46)
 const ACE = 15
 const gap = (s, t) => mod(t - s + L / 2, L) - L / 2
+// Use the nearest pass of the box so a rider on another lap has an independent set.
+const boxLap = (box, s) => Math.round((s - box.s) / L)
+export function boxAvailable(box, s) {
+  const lap = boxLap(box, s)
+  return lap >= 0 && lap < lapCount && !box.taken[lap]
+}
 const reduce = (e, k, dt) => (e[k] = Math.max(0, e[k] - dt))
 export class Race {
   constructor(team, event = () => {}) {
@@ -98,10 +104,11 @@ export class Race {
       think: 0,
       skill: [0, 0.93, 0.87, 1, 0.95, 0.9, 0.97, 1.02][i],
       last: null,
+      lastBox: null,
       done: 0,
     }))
     this.p = this.riders[0]
-    this.fields = obstacles.map((o) => ({ ...o }))
+    this.fields = obstacles.map((o) => (o.type === 'box' ? { ...o, taken: [] } : { ...o }))
     this.shots = []
     this.order = [...this.riders].reverse()
   }
@@ -205,7 +212,7 @@ export class Race {
       let best = 1e6
       const nearby = this.fields.filter((o) => {
         const d = gap(r.s, o.s)
-        return d >= -1 && d <= 54 && o.timer <= 1
+        return d >= -1 && d <= 54 && o.timer <= 1 && (o.type !== 'box' || boxAvailable(o, r.s))
       })
       for (let x = -7; x <= 7; x += 0.875) {
         let cost = Math.abs(x - target) * 0.39 + Math.abs(x - r.x) * 0.54
@@ -245,6 +252,7 @@ export class Race {
     this.time += dt
     for (let item of this.fields) if (item.timer > 0) reduce(item, 'timer', dt)
     const p = this.p
+    let pickups
     for (const r of this.riders) {
       let player = r === p
       for (let k of ['boost', 'spin', 'immune', 'shield', 'wall', 'bump', 'slip'])
@@ -285,6 +293,7 @@ export class Race {
       const force = clamp(cv * r.v * r.v * (boost ? 0.165 : 0.258), -11, 11)
       r.steer = mix(r.steer, steer, 1 - Math.exp(-dt * 9.5))
       r.vx = mix(r.vx, drive * r.steer - force, 1 - Math.exp(-dt * (r.slip > 0 ? 3.2 : 7.8)))
+      const prevX = r.x
       r.x += r.vx * dt
       const edge = W - 0.57
       if (Math.abs(r.x) > edge) {
@@ -332,16 +341,30 @@ export class Race {
             this.event('boost', r)
           }
         } else if (o.type === 'box') {
-          if (!r.item && (player || !(o.claim > this.time))) {
-            this.award(r)
-            if (player) o.timer = 0.9
-            else o.claim = this.time + 0.79
-          }
+          if (r.item || !boxAvailable(o, r.s)) continue
+          const lap = boxLap(o, r.s)
+          if (r.lastBox === o.s + lap * L) continue
+          // Compare when each rider entered the box, even within a single physics tick.
+          const travel = r.s - prev
+          const forward = travel ? 1 + (d - 0.62) / travel : 0
+          const side = Math.abs(prevX - o.x) - o.r
+          const at = Math.max(forward, side > 0 ? side / Math.abs(r.x - prevX) : 0)
+          if (!pickups) pickups = []
+          pickups.push({ r, o, lap, at })
         } else if (o.type === 'cone') {
           this.hit(r, 0.19, 'Traffic cone')
           o.timer = 3
         } else if (o.type === 'slick') this.hit(r, 0.34, 'Oil slick')
         else this.hit(r, 0.48, 'Barrier')
+      }
+    }
+    if (pickups) {
+      pickups.sort((a, b) => a.at - b.at)
+      for (const { r, o, lap } of pickups) {
+        if (r.item || o.taken[lap]) continue
+        o.taken[lap] = true
+        r.lastBox = o.s + lap * L
+        this.award(r)
       }
     }
     for (let i = 0; i < 8; i++)

@@ -20,7 +20,7 @@ import {
   reflect,
 } from './models'
 import { city } from './city'
-import { inventory } from './race'
+import { inventory, boxAvailable } from './race'
 import { nextQuality } from './quality.js'
 import { Post } from './post'
 import { Tyres } from './effects'
@@ -461,7 +461,11 @@ export class View {
     race.fields.forEach((f, i) => {
       const { g, m } = this.objects[i]
       const d = mod(f.s - p.s + L / 2, L) - L / 2
-      g.visible = f.timer <= 0 && d > -11 && d < (this.quality < 0.9 ? 185 : 245)
+      g.visible =
+        f.timer <= 0 &&
+        d > -11 &&
+        d < (this.quality < 0.9 ? 185 : 245) &&
+        (f.type !== 'box' || boxAvailable(f, p.s))
       if (g.visible && f.type === 'box') {
         m.position.y = 1.16 + Math.sin(3.2 * time + f.x) * 0.135
         m.rotation.y = time * 1.46 + f.x * 0.12
